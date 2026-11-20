@@ -1,0 +1,344 @@
+// Enemy system (3D): low-poly produce & condiment monsters with googly eyes,
+// stubby limbs and a waddling walk. Every body part is a separate mesh so it
+// can be sliced by a plane or knocked off on its own.
+import * as THREE from 'three';
+import { prepGeometry } from './slicer.js';
+import { PLAYER_POS } from './world.js';
+
+const TAU = Math.PI * 2;
+
+function deform(geom, fn) {
+  const p = geom.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    fn(v, i);
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  geom.computeVertexNormals();
+  return geom;
+}
+
+// deterministic jitter so shared vertices stay welded (keyed on position)
+function jitter(amount) {
+  return (v) => {
+    const h = Math.sin(v.x * 12.9898 + v.y * 78.233 + v.z * 37.719) * 43758.5453;
+    const r = (h - Math.floor(h)) - 0.5;
+    v.multiplyScalar(1 + r * amount);
+  };
+}
+
+const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.6, ...extra });
+
+// ---------- type definitions ----------
+// torso(): geometry centered at 0; h = torso height; legs/arms colors; stats.
+
+export const ENEMY_TYPES = {
+  tomato: {
+    name: 'Tomatoad', hp: 1, speed: 1.7, points: 100, scale: 1,
+    skin: '#e63946', flesh: '#ff8a7a', juice: '#d62828', limb: '#2d8a3e',
+    torso: () => deform(new THREE.IcosahedronGeometry(0.62, 1), (v) => { v.y *= 0.85; jitter(0.08)(v); }),
+    torsoH: 1.05, eyes: 2, eyeY: 0.12,
+    accents: (A) => [A.cone(0.32, 0.18, 6, 'limb', [0, 0.55, 0])],
+  },
+  carrot: {
+    name: 'Carrotaur', hp: 1, speed: 2.1, points: 120, scale: 1,
+    skin: '#f77f00', flesh: '#ffb347', juice: '#f8961e', limb: '#3aa84a',
+    torso: () => deform(new THREE.ConeGeometry(0.42, 1.7, 7, 3).rotateX(Math.PI), jitter(0.06)),
+    torsoH: 1.7, eyes: 1, eyeY: 0.45, faceZ: 0.33,
+    accents: (A) => [
+      A.cone(0.09, 0.7, 4, 'limb', [0, 1.1, 0], [0, 0, 0.3]),
+      A.cone(0.09, 0.6, 4, 'limb', [0.12, 1.05, 0], [0, 0, -0.4]),
+      A.cone(0.09, 0.55, 4, 'limb', [-0.12, 1.0, 0.05], [0.3, 0, 0.6]),
+    ],
+  },
+  pickle: {
+    name: 'Picklegeist', hp: 1, speed: 1.9, points: 130, scale: 1, motion: 'zigzag',
+    skin: '#6a994e', flesh: '#c7e59a', juice: '#a7c957', limb: '#386641',
+    torso: () => deform(new THREE.CapsuleGeometry(0.38, 0.95, 3, 8), jitter(0.1)),
+    torsoH: 1.7, eyes: 1, eyeY: 0.3, faceZ: 0.36,
+    accents: () => [],
+  },
+  eggplant: {
+    name: 'Egg Brute', hp: 2, speed: 1.25, points: 250, scale: 1.25,
+    skin: '#5a189a', flesh: '#f1e3b5', juice: '#e9d8a6', limb: '#2d6a4f',
+    torso: () => deform(new THREE.IcosahedronGeometry(0.62, 1), (v) => {
+      v.y *= 1.35;
+      const k = 0.62 + 0.45 * (1 - (v.y + 0.84) / 1.68);
+      v.x *= k; v.z *= k;
+      jitter(0.06)(v);
+    }),
+    torsoH: 1.65, eyes: 3, eyeY: 0.05,
+    accents: (A) => [A.cone(0.3, 0.3, 6, 'limb', [0, 0.85, 0]), A.cyl(0.06, 0.3, 'limb', [0, 1.05, 0])],
+  },
+  onion: {
+    name: 'Onionoid', hp: 1, speed: 1.6, points: 150, scale: 1, motion: 'hop',
+    skin: '#b5179e', flesh: '#f8edff', juice: '#e0c3fc', limb: '#7a2e6b',
+    torso: () => deform(new THREE.IcosahedronGeometry(0.6, 1), (v) => {
+      const t = (v.y + 0.6) / 1.2; // 0 bottom .. 1 top
+      const k = t > 0.55 ? 1 - (t - 0.55) * 1.9 : 1;
+      v.x *= Math.max(0.08, k); v.z *= Math.max(0.08, k);
+      v.y *= 1.25;
+    }),
+    torsoH: 1.5, eyes: 2, eyeY: -0.05,
+    accents: () => [],
+  },
+  mustard: {
+    name: 'Mustard Menace', hp: 2, speed: 1.45, points: 220, scale: 1.1,
+    skin: '#ffd60a', flesh: '#ffe66d', juice: '#ffc300', limb: '#c79a00', accent: '#d62828',
+    torso: () => new THREE.CylinderGeometry(0.45, 0.48, 1.3, 8, 2),
+    torsoH: 1.3, eyes: 2, eyeY: 0.18, faceZ: 0.46,
+    accents: (A) => [A.cone(0.45, 0.4, 8, 'body', [0, 0.85, 0]), A.cyl(0.16, 0.4, 'accent', [0, 1.2, 0])],
+  },
+  ketchup: {
+    name: 'Ketchupocalypse', hp: 2, speed: 1.45, points: 220, scale: 1.1,
+    skin: '#d00000', flesh: '#ff595e', juice: '#c1121f', limb: '#6a040f', accent: '#f1f1f1',
+    torso: () => new THREE.CylinderGeometry(0.45, 0.48, 1.3, 8, 2),
+    torsoH: 1.3, eyes: 2, eyeY: 0.18, faceZ: 0.46,
+    accents: (A) => [A.cone(0.45, 0.4, 8, 'body', [0, 0.85, 0]), A.cyl(0.16, 0.4, 'accent', [0, 1.2, 0])],
+  },
+  chili: {
+    name: 'Chilifiend', hp: 1, speed: 3.3, points: 180, scale: 1, motion: 'run',
+    skin: '#ef233c', flesh: '#ffd6a5', juice: '#ff4d00', limb: '#2b9348',
+    torso: () => deform(new THREE.ConeGeometry(0.34, 1.6, 7, 4).rotateX(Math.PI), (v) => {
+      v.x += (v.y - 0.8) * (v.y - 0.8) * 0.25;
+    }),
+    torsoH: 1.6, eyes: 2, eyeY: 0.4, faceZ: 0.27,
+    accents: (A) => [A.cyl(0.07, 0.35, 'limb', [0, 0.95, 0], [0, 0, 0.4])],
+  },
+  melon: {
+    name: 'Melonarch', hp: 6, speed: 0.8, points: 1500, scale: 1.9, boss: true,
+    skin: '#2d6a4f', flesh: '#ff4d6d', juice: '#ff0a54', limb: '#1b4332', accent: '#ffd60a',
+    torso: () => deform(new THREE.IcosahedronGeometry(0.75, 1), (v) => { v.x *= 1.12; v.z *= 1.05; jitter(0.05)(v); }),
+    torsoH: 1.4, eyes: 3, eyeY: 0.1,
+    accents: (A) => {
+      const out = [A.cyl(0.42, 0.22, 'accent', [0, 0.78, 0])];
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * TAU;
+        out.push(A.cone(0.09, 0.28, 4, 'accent', [Math.cos(a) * 0.36, 1.0, Math.sin(a) * 0.36]));
+      }
+      return out;
+    },
+  },
+};
+
+// ---------- shared materials & geometries per type ----------
+
+const cache = new Map();
+const EYE = mat('#ffffff', { roughness: 0.2 });
+const PUPIL = mat('#111111', { roughness: 0.3 });
+const MOUTH = mat('#2a0a0a');
+const TOOTH = mat('#fffbea');
+
+function kit(typeId) {
+  if (cache.has(typeId)) return cache.get(typeId);
+  const t = ENEMY_TYPES[typeId];
+  const flesh = mat(t.flesh, { roughness: 0.8 });
+  const k = {
+    torso: prepGeometry(t.torso()),
+    flesh,
+    limbMat: [mat(t.limb), flesh],
+    accentMat: [mat(t.accent || t.limb), flesh],
+    eye: prepGeometry(new THREE.SphereGeometry(1, 8, 6)),
+    leg: prepGeometry(new THREE.CylinderGeometry(0.1, 0.08, 0.62, 6).translate(0, -0.31, 0)),
+    foot: prepGeometry(new THREE.BoxGeometry(0.22, 0.1, 0.3).translate(0, -0.62, 0.06)),
+    arm: prepGeometry(new THREE.CylinderGeometry(0.075, 0.06, 0.55, 5).translate(0, -0.27, 0)),
+    mouth: prepGeometry(new THREE.BoxGeometry(0.3, 0.09, 0.08)),
+    tooth: prepGeometry(new THREE.ConeGeometry(0.035, 0.09, 4).rotateX(Math.PI)),
+  };
+  cache.set(typeId, k);
+  return k;
+}
+
+const LEG_H = 0.62;
+let nextId = 1;
+
+export class Enemy {
+  constructor(typeId, x, z, opts = {}) {
+    const t = ENEMY_TYPES[typeId];
+    const K = kit(typeId);
+    this.id = nextId++;
+    this.typeId = typeId;
+    this.type = t;
+    this.hp = this.maxHp = opts.hp || t.hp;
+    this.speed = (opts.speed || t.speed) * (0.9 + Math.random() * 0.2);
+    this.motion = opts.motion || t.motion || 'walk';
+    this.alive = true;
+    this.phase = Math.random() * TAU;
+    this.flash = 0;
+    this.stagger = 0;
+    this.hopping = false;
+    this.vel = new THREE.Vector3();
+    this.walkT = Math.random() * 10;
+    this.zigDir = Math.random() < 0.5 ? -1 : 1;
+
+    this.skinMat = mat(t.skin);
+    this.bodyMat = [this.skinMat, K.flesh];
+
+    const root = new THREE.Group();
+    root.position.set(x, 0, z);
+    root.scale.setScalar(t.scale);
+    this.group = root;
+    const body = new THREE.Group(); // bobs while walking
+    root.add(body);
+    this.body = body;
+
+    const juice = t.juice;
+    const part = (geom, material, kind) => {
+      const m = new THREE.Mesh(geom, material);
+      m.castShadow = true;
+      m.userData = { juice, kind, enemy: this };
+      return m;
+    };
+
+    // torso
+    const torsoY = LEG_H + t.torsoH / 2;
+    const torso = part(K.torso, this.bodyMat, 'torso');
+    torso.position.y = torsoY;
+    body.add(torso);
+    this.torso = torso;
+
+    // accents (stems, caps, crowns)
+    const A = {
+      cone: (r, h, seg, which, p, rot = [0, 0, 0]) => ({ g: new THREE.ConeGeometry(r, h, seg), which, p, rot }),
+      cyl: (r, h, which, p, rot = [0, 0, 0]) => ({ g: new THREE.CylinderGeometry(r, r, h, 7), which, p, rot }),
+    };
+    for (const a of t.accents(A)) {
+      const material = a.which === 'body' ? this.bodyMat : a.which === 'accent' ? K.accentMat : K.limbMat;
+      const m = part(prepGeometry(a.g), material, 'accent');
+      m.position.set(a.p[0], torsoY + a.p[1], a.p[2]);
+      m.rotation.set(...a.rot);
+      body.add(m);
+    }
+
+    // googly eyes + fanged mouth on the front (+z faces the player)
+    t.faceZ = t.faceZ ?? 0.55;
+    const eyeSpots = t.eyes === 1 ? [[0, 0, 0.17]] : t.eyes === 3
+      ? [[-0.2, 0, 0.12], [0.2, 0, 0.12], [0, 0.22, 0.1]]
+      : [[-0.17, 0, 0.13], [0.17, 0, 0.13]];
+    for (const [ex, ey, es] of eyeSpots) {
+      const eye = part(K.eye, [EYE, EYE], 'eye');
+      eye.scale.setScalar(es);
+      eye.position.set(ex, torsoY + t.eyeY + ey, t.faceZ);
+      body.add(eye);
+      const pupil = part(K.eye, [PUPIL, PUPIL], 'eye');
+      pupil.scale.setScalar(es * 0.5);
+      pupil.position.set(ex + (Math.random() - 0.5) * 0.05, torsoY + t.eyeY + ey - 0.02, t.faceZ + es * 0.7);
+      body.add(pupil);
+      this.pupils = (this.pupils || []).concat(pupil);
+    }
+    const mouth = part(K.mouth, [MOUTH, MOUTH], 'mouth');
+    mouth.position.set(0, torsoY + t.eyeY - 0.24, t.faceZ - 0.04);
+    body.add(mouth);
+    for (const tx of [-0.1, 0.1]) {
+      const tooth = part(K.tooth, [TOOTH, TOOTH], 'mouth');
+      tooth.position.set(tx, torsoY + t.eyeY - 0.3, t.faceZ);
+      body.add(tooth);
+    }
+
+    // limbs on pivots
+    this.legs = [];
+    this.arms = [];
+    for (const side of [-1, 1]) {
+      const hip = new THREE.Group();
+      hip.position.set(side * 0.2, LEG_H, 0);
+      const leg = part(K.leg, K.limbMat, 'leg');
+      const foot = part(K.foot, K.limbMat, 'leg');
+      hip.add(leg, foot);
+      root.add(hip);
+      this.legs.push({ pivot: hip, meshes: [leg, foot], side });
+
+      const sh = new THREE.Group();
+      const halfW = typeId === 'melon' ? 0.85 : typeId === 'eggplant' ? 0.6 : 0.5;
+      sh.position.set(side * halfW, torsoY + 0.1, 0);
+      sh.rotation.z = side * 0.5;
+      const arm = part(K.arm, K.limbMat, 'arm');
+      sh.add(arm);
+      body.add(sh);
+      this.arms.push({ pivot: sh, meshes: [arm], side });
+    }
+  }
+
+  /** Every mesh that can be hit. */
+  get meshes() {
+    const out = [];
+    this.group.traverse((o) => { if (o.isMesh && o.userData.enemy === this) out.push(o); });
+    return out;
+  }
+
+  get center() {
+    const v = new THREE.Vector3();
+    this.torso.getWorldPosition(v);
+    return v;
+  }
+
+  update(dt, obstacles) {
+    this.walkT += dt;
+    this.flash = Math.max(0, this.flash - dt * 5);
+    this.skinMat.emissive.setScalar(this.flash * 0.8);
+    this.stagger = Math.max(0, this.stagger - dt);
+
+    const pos = this.group.position;
+    // desired direction: toward the player, with motion flavor
+    const dir = new THREE.Vector3(PLAYER_POS.x - pos.x, 0, PLAYER_POS.z - pos.z).normalize();
+    let speed = this.speed;
+    if (this.motion === 'zigzag') {
+      const side = new THREE.Vector3(-dir.z, 0, dir.x);
+      dir.addScaledVector(side, Math.sin(this.walkT * 1.6 + this.phase) * 1.1).normalize();
+    }
+    // steer around obstacles
+    for (const o of obstacles) {
+      if (o.broken) continue;
+      const dx = pos.x - o.mesh.position.x, dz = pos.z - o.mesh.position.z;
+      const d = Math.hypot(dx, dz);
+      const r = o.radius + 1.1;
+      if (d < r && d > 0.001) dir.add(new THREE.Vector3(dx / d, 0, dz / d).multiplyScalar((r - d) / r * 2.5));
+    }
+    dir.normalize();
+
+    let hopY = 0;
+    if (this.motion === 'hop' || this.hopping) {
+      const k = Math.abs(Math.sin(this.walkT * 4 + this.phase));
+      hopY = k * 0.45;
+      speed *= 0.6 + k * 0.8;
+    }
+    if (this.stagger > 0) speed *= -0.6; // knocked back briefly
+    this.vel.copy(dir).multiplyScalar(speed);
+    pos.addScaledVector(this.vel, dt);
+
+    // face movement direction (smoothly)
+    const yaw = Math.atan2(dir.x, dir.z);
+    let dy = yaw - this.group.rotation.y;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    this.group.rotation.y += dy * Math.min(1, dt * 6);
+
+    // walk cycle
+    const f = (this.motion === 'run' ? 11 : 7) * Math.min(1.4, this.speed / 1.7);
+    const s = Math.sin(this.walkT * f + this.phase);
+    for (const l of this.legs) l.pivot.rotation.x = s * 0.7 * l.side;
+    for (const a of this.arms) a.pivot.rotation.x = -s * 0.8 * a.side;
+    this.body.position.y = Math.abs(s) * 0.07 + hopY;
+    this.body.rotation.z = s * 0.08;
+    for (const l of this.legs) l.pivot.position.y = LEG_H + hopY;
+    this.body.rotation.x = this.stagger > 0 ? -0.35 : this.motion === 'run' ? 0.15 : 0;
+  }
+
+  /** Remove the limb nearest to `point` (world). Returns its meshes or null. */
+  detachNearestLimb(point) {
+    let best = null, bestD = Infinity;
+    const v = new THREE.Vector3();
+    for (const list of [this.arms, this.legs]) {
+      for (const l of list) {
+        l.meshes[0].getWorldPosition(v);
+        const d = v.distanceTo(point);
+        if (d < bestD) { bestD = d; best = { l, list }; }
+      }
+    }
+    if (!best) return null;
+    best.list.splice(best.list.indexOf(best.l), 1);
+    if (best.list === this.legs) { this.hopping = true; this.speed *= 0.7; }
+    return best.l.meshes;
+  }
+}
+
+export function typeName(id) { return ENEMY_TYPES[id].name; }
