@@ -1,8 +1,18 @@
 # Open Shuriken
 
-A 3D arcade game where you throw ninja stars at **monster produce and condiments** as they march toward your dojo: Tomatoads, Carrotaurs, Picklegeists, Egg Brutes, Onionoids, Mustard Menaces, Ketchupocalypses, Chilifiends and the boss, the Melonarch.
+A 3D arcade game where you throw ninja stars at **monster produce and condiments** as they march toward your dojo. There are 25 levels across 5 themed worlds, with 17 kinds of monster and a boss at the end of each world.
 
-**Swipe toward a monster to throw at it.** The angle of your swipe sets the angle of the cut. A sideways swipe slices it horizontally, and an upward flick splits it down the middle. Monsters are cut into real 3D pieces with exposed flesh on the cut faces. Tougher monsters lose a limb with each non-lethal hit. You lose a heart each time a monster crosses the red line.
+**Swipe toward a monster to throw at it.** The angle of your swipe sets the angle of the cut. A sideways swipe slices it horizontally, and an upward flick splits it down the middle. Monsters are cut into real 3D pieces with exposed flesh on the cut faces. You lose a heart each time a monster crosses the red line.
+
+**Where you hit matters:**
+
+| Zone | Effect |
+|---|---|
+| Head (eye line and above, including eyes, mouth, stems, caps, crowns) | **Double damage**, plus a 1.5× score bonus if it's the killing blow |
+| Body | Normal damage |
+| Arm or leg | Normal damage, and that limb is severed. Monsters missing a leg hop slowly. |
+
+Stars stay embedded in a monster (or in its severed limb) until it's defeated, then they drop out. The Crescent Blade and Oni Wheel keep going after a non-lethal hit.
 
 The camera is a fixed, elevated perspective view looking down the arena. You never move a character; you only interact through 2D touch gestures.
 
@@ -26,6 +36,16 @@ All paths are relative, so the game works from a project subpath. `.nojekyll` st
 
 **When you deploy changes, bump `VERSION` in `sw.js`.** Otherwise installed copies keep serving cached files.
 
+## Settings and developer options
+
+Open **Settings** from the title screen or the level select.
+
+- **Sound** and **Shadows**: turn shadows off for smoother play on older phones.
+- **Developer → Unlock everything**: makes every level and weapon available for testing. It doesn't change your saved progress, so turning it off restores the normal locks.
+- **Developer → Invincible**: monsters crossing the line cost no hearts (available while Unlock everything is on).
+- **Developer → Show FPS**: shows a frame-rate counter in the corner.
+- **Reset progress**: clears stars and unlocks but keeps your settings.
+
 ## Install on Android
 
 Open the Pages URL in Chrome. Then tap **Install app** on the title screen, or use Chrome's ⋮ menu → **Install app / Add to Home screen**. The game runs fullscreen in portrait mode and works offline.
@@ -39,11 +59,13 @@ Open the Pages URL in Chrome. Then tap **Install app** on the title screen, or u
 | Projectile | `js/blades.js` | Blade meshes, ballistic and straight launches, boomerang return, rolling wheel, sub-stepped sweep collisions |
 | Cutting engine | `js/slicer.js` | Splits a triangle mesh by a plane and caps both halves with "flesh" faces |
 | Fragment physics | `js/debris.js` | Sliced halves and severed limbs tumble, bounce, drip and can be re-sliced in mid-air |
-| Enemy | `js/enemies.js` | Low-poly monsters built from separate parts (torso, googly eyes, fanged mouth, limbs), with walk, zig-zag, hop and run cycles, and limb loss |
+| Enemy | `js/enemies.js` | 17 low-poly monsters built from separate parts (torso, googly eyes, fanged mouth, limbs, accents), with walk, zig-zag, hop and run cycles, hit zones and limb loss |
+| Obstacles | `js/obstacles.js` | Crates, barrels, long walls and pillars in wood, steel or stone, plus steering that slides monsters around them |
+| Themes | `js/themes.js` | Per-world sky, fog, floor, lighting, scenery and ambient particles |
 | World | `js/world.js` | Renderer, fixed elevated perspective camera (adapts to portrait), lights and shadows, arena |
 | Level manager | `js/game.js` | Wave spawning, hit/kill/dismember rules, combos, hearts, win/lose |
-| Levels | `js/levels.js` | 15 wave-based levels with wooden crates and steel barrels |
-| Progression | `js/progress.js` | Stars, best scores and weapon unlocks saved in localStorage |
+| Levels | `js/levels.js` | 25 wave-based levels in 5 worlds, each ending in a boss |
+| Progression | `js/progress.js` | Stars, best scores, weapon unlocks and settings saved in localStorage |
 | VFX | `js/fx.js` | Instanced juice and sparks, floor splats, slash flashes, plus a 2D overlay for the swipe trail, aim reticle and floating text |
 | Audio | `js/audio.js` | All sounds synthesized with WebAudio |
 | UI | `js/ui.js`, `index.html`, `css/style.css` | Menus, HUD (hearts, monsters left), weapon bar, results |
@@ -56,22 +78,45 @@ Open the Pages URL in Chrome. Then tap **Install app** on the title screen, or u
 3. The swipe direction is turned into a world vector (screen-right → camera right, screen-up → world up). The **cut plane** is the plane that contains both the flight direction and that swipe vector. The star spins in that plane, and when it hits, the monster is sliced along it.
 4. The slicer splits every body part the plane passes through. Parts it misses (eyes, limbs on one side) break off as separate debris.
 
+### Worlds
+
+| World | Levels | Look | Boss |
+|---|---|---|---|
+| Moonlit Dojo | 1–5 | Purple night, red torii, lanterns, fireflies | Gourdzilla (pumpkin) |
+| Bamboo Grove | 6–10 | Misty green, bamboo forest, stone lanterns | Broccolossus |
+| Sakura Sunset | 11–15 | Orange sunset, cherry trees, falling petals | Pineapplord |
+| Frozen Pantry | 16–20 | Icy floor, ice crystals, snowfall | Mega Mayo |
+| Hot Sauce Volcano | 21–25 | Lava rivers, erupting volcano, embers | Melonarch |
+
+### Monsters
+
+Tomatoad (2 HP), Carrotaur (2), Picklegeist (3, zig-zags), Onionoid (2, hops), Shroomling (2, hops fast), Lemonster (2, sprints), Chilifiend (2, sprints), Cornhusker (3), Garlic Ghoul (3, zig-zags), Egg Brute (4), Mustard Menace (4), Ketchupocalypse (4), Mayo Golem (6). The bosses are Gourdzilla (12), Broccolossus (10), Pineapplord (16), Mega Mayo (18) and Melonarch (20).
+
+### Obstacles
+
+| Material | Blade behavior |
+|---|---|
+| Wood (crates, fences) | Blades stick in it. The Oni Wheel smashes it. |
+| Steel (barrels, plates) | Blades ricochet. |
+| Stone (pillars, walls) | Blades clink off and drop. |
+
+Walls are about chest height, so heads poke over the top. Lob a star over a wall for a headshot.
+
 ### Weapons (unlocked by clearing levels)
 
-| Weapon | Unlock | Behavior |
-|---|---|---|
-| Hira Star | start | Lobbed star, cuts 1 monster |
-| Fan of Stars | clear 3 | Three stars in a spread |
-| Kunai | clear 6 | Straight, fast, levels out to skewer 3 in a row |
-| Crescent Blade | clear 9 | Flies out and comes back, cutting both ways |
-| Oni Wheel | clear 12 | Lands and rolls through the horde, double damage, smashes crates |
-
-Wooden crates catch blades. Steel barrels make them ricochet.
+| Weapon | Unlock | Damage | Behavior |
+|---|---|---|---|
+| Hira Star | start | 1 | Lobbed star that embeds in the body |
+| Fan of Stars | clear 3 | 1 ×3 | Three stars in a spread |
+| Kunai | clear 7 | 2 | Straight, fast, armor-piercing, skewers 3 in a row |
+| Crescent Blade | clear 12 | 1 | Flies out and comes back, slicing everything both ways |
+| Oni Wheel | clear 17 | 3 | Lands and rolls through the horde, smashes wood |
 
 ### Adding content
 
 - **A level:** add an entry to `LEVELS` in `js/levels.js` (`spawns` with time, type and lane, plus optional `obstacles`).
-- **A monster:** add a type to `ENEMY_TYPES` in `js/enemies.js` (torso geometry, colors, accents, stats).
+- **A monster:** add a type to `ENEMY_TYPES` in `js/enemies.js` (torso geometry, colors, accents, stats). Set `boss: true` for a health bar and a boss entrance.
+- **A world:** add a theme to `THEMES` in `js/themes.js` and a scenery builder to `PROPS`, then set `world` on its levels.
 - **A weapon:** add it to `WEAPONS` in `js/weapons.js`, give it a mesh in `bladeGeometry` (`js/blades.js`) and an icon case in `drawWeapon`.
 
 If you add a file, also list it in `ASSETS` in `sw.js` and bump `VERSION`.

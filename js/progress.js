@@ -5,14 +5,19 @@ import { WEAPONS } from './weapons.js';
 
 const KEY = 'open-shuriken-save-v1';
 
-const blank = () => ({ stars: {}, best: {}, weapon: 'hira', muted: false });
+export const DEFAULT_SETTINGS = { shadows: true, devUnlock: false, invincible: false, fps: false };
+
+const blank = () => ({ stars: {}, best: {}, weapon: 'hira', muted: false, settings: { ...DEFAULT_SETTINGS } });
 
 export class Progress {
   constructor() {
     this.data = blank();
     try {
       const raw = localStorage.getItem(KEY);
-      if (raw) this.data = { ...blank(), ...JSON.parse(raw) };
+      if (raw) {
+        const saved = JSON.parse(raw);
+        this.data = { ...blank(), ...saved, settings: { ...DEFAULT_SETTINGS, ...(saved.settings || {}) } };
+      }
     } catch { /* storage unavailable */ }
   }
 
@@ -27,11 +32,15 @@ export class Progress {
     return n;
   }
 
-  isUnlocked(level) { return level <= this.cleared + 1; }
+  get settings() { return this.data.settings; }
+  /** Developer option: every level and weapon available for testing. */
+  get dev() { return !!this.data.settings.devUnlock; }
+
+  isUnlocked(level) { return this.dev || level <= this.cleared + 1; }
   starsFor(level) { return this.data.stars[level] || 0; }
   get totalStars() { return Object.values(this.data.stars).reduce((a, b) => a + b, 0); }
 
-  weaponUnlocked(w) { return this.cleared >= w.unlock; }
+  weaponUnlocked(w) { return this.dev || this.cleared >= w.unlock; }
   get weapons() { return WEAPONS.filter((w) => this.weaponUnlocked(w)); }
 
   /** Records a result; returns weapons newly unlocked by it. */
@@ -43,5 +52,10 @@ export class Progress {
     return this.weapons.filter((w) => !before.has(w.id));
   }
 
-  reset() { this.data = blank(); this.save(); }
+  /** Clears progress but keeps settings. */
+  reset() {
+    const settings = this.data.settings;
+    this.data = { ...blank(), muted: this.data.muted, settings };
+    this.save();
+  }
 }

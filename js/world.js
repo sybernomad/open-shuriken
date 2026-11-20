@@ -1,5 +1,6 @@
 // 3D world: renderer, fixed elevated perspective camera, lights, arena.
 import * as THREE from 'three';
+import { THEMES, buildProps, buildAmbient } from './themes.js';
 
 export const PLAYER_POS = new THREE.Vector3(0, 0, 5.5);
 export const HAND_POS = new THREE.Vector3(0.25, 1.75, 5.1);
@@ -16,8 +17,6 @@ export class World {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#1a1528');
-    this.scene.fog = new THREE.Fog('#1a1528', 26, 52);
 
     // Fixed camera: elevated, behind the ninja, looking down the arena.
     this.camera = new THREE.PerspectiveCamera(55, 1, 0.1, 120);
@@ -29,12 +28,16 @@ export class World {
 
     this.buildLights();
     this.buildArena();
+    this.props = null;
+    this.ambient = null;
+    this.applyTheme(THEMES[0]);
     this.resize();
   }
 
   buildLights() {
     const s = this.scene;
-    s.add(new THREE.HemisphereLight('#c9b8ff', '#3a2a1c', 1.5));
+    this.hemi = new THREE.HemisphereLight('#c9b8ff', '#3a2a1c', 1.5);
+    s.add(this.hemi);
     const sun = new THREE.DirectionalLight('#fff1d6', 2.2);
     sun.position.set(-6, 14, 6);
     sun.target.position.set(0, 0, -8);
@@ -44,68 +47,73 @@ export class World {
     c.left = -12; c.right = 12; c.top = 22; c.bottom = -14; c.near = 1; c.far = 50;
     sun.shadow.bias = -0.0008;
     s.add(sun, sun.target);
-    const rim = new THREE.DirectionalLight('#ff6fa8', 0.7);
-    rim.position.set(6, 5, -20);
-    s.add(rim);
+    this.sun = sun;
+    this.rim = new THREE.DirectionalLight('#ff6fa8', 0.7);
+    this.rim.position.set(6, 5, -20);
+    s.add(this.rim);
+    this.glows = [new THREE.PointLight('#ff9a3c', 18, 16, 1.6), new THREE.PointLight('#ff9a3c', 18, 16, 1.6)];
+    this.glows[0].position.set(-ARENA_HALF_W, 3, -4);
+    this.glows[1].position.set(ARENA_HALF_W, 3, -14);
+    s.add(...this.glows);
   }
 
   buildArena() {
     const s = this.scene;
-    // floor
-    const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(60, 80),
+    this.floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(80, 90),
       new THREE.MeshStandardMaterial({ color: '#463c57', roughness: 0.95 }),
     );
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.z = -12;
-    floor.receiveShadow = true;
-    s.add(floor);
-    const grid = new THREE.GridHelper(60, 40, '#6a5c82', '#54496a');
-    grid.position.set(0, 0.01, -12);
-    s.add(grid);
+    this.floor.rotation.x = -Math.PI / 2;
+    this.floor.position.z = -14;
+    this.floor.receiveShadow = true;
+    s.add(this.floor);
 
-    // danger line
     const line = new THREE.Mesh(
       new THREE.PlaneGeometry(ARENA_HALF_W * 2.4, 0.25),
       new THREE.MeshBasicMaterial({ color: '#ff3355', transparent: true, opacity: 0.8 }),
     );
     line.rotation.x = -Math.PI / 2;
-    line.position.set(0, 0.02, DANGER_Z);
+    line.position.set(0, 0.025, DANGER_Z);
     s.add(line);
     this.dangerLine = line;
+  }
 
-    const wood = new THREE.MeshStandardMaterial({ color: '#7a1f2b', flatShading: true });
-    const dark = new THREE.MeshStandardMaterial({ color: '#2b2230', flatShading: true });
-    // torii gate at the spawn end
-    const torii = new THREE.Group();
-    const post = new THREE.CylinderGeometry(0.35, 0.42, 7, 8);
-    for (const x of [-4.5, 4.5]) {
-      const p = new THREE.Mesh(post, wood); p.position.set(x, 3.5, 0); p.castShadow = true; torii.add(p);
+  /** Re-skin the arena: sky, fog, floor, grid, lights, scenery and ambient particles. */
+  applyTheme(t) {
+    if (this.theme === t) return;
+    this.theme = t;
+    const s = this.scene;
+    s.background = new THREE.Color(t.bg);
+    s.fog = new THREE.Fog(t.bg, t.fog[0], t.fog[1]);
+    this.floor.material.color.set(t.floor);
+    if (this.grid) { s.remove(this.grid); this.grid.geometry.dispose(); this.grid.material.dispose(); }
+    this.grid = new THREE.GridHelper(80, 54, t.grid[0], t.grid[1]);
+    this.grid.position.set(0, 0.012, -14);
+    s.add(this.grid);
+    this.hemi.color.set(t.hemi[0]); this.hemi.groundColor.set(t.hemi[1]); this.hemi.intensity = t.hemi[2];
+    this.sun.color.set(t.sun[0]); this.sun.intensity = t.sun[1];
+    this.rim.color.set(t.rim[0]); this.rim.intensity = t.rim[1];
+    for (const g of this.glows) { g.color.set(t.glow[0]); g.intensity = t.glow[1]; }
+    if (this.props) {
+      s.remove(this.props);
+      this.props.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
     }
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(12, 0.6, 0.8), wood); beam.position.y = 7.1; torii.add(beam);
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(13.5, 0.4, 1.1), dark); cap.position.y = 7.6; torii.add(cap);
-    const beam2 = new THREE.Mesh(new THREE.BoxGeometry(10, 0.4, 0.6), wood); beam2.position.y = 5.8; torii.add(beam2);
-    torii.position.z = SPAWN_Z - 1;
-    s.add(torii);
+    this.props = buildProps(t);
+    s.add(this.props);
+    if (this.ambient) { s.remove(this.ambient.points); this.ambient.points.geometry.dispose(); }
+    this.ambient = buildAmbient(t);
+    s.add(this.ambient.points);
+    this.setShadows(this.shadows ?? true);
+  }
 
-    // side lanterns + bamboo posts
-    const lanternMat = new THREE.MeshStandardMaterial({ color: '#ffb35c', emissive: '#ff8a1f', emissiveIntensity: 1.6 });
-    const poleMat = new THREE.MeshStandardMaterial({ color: '#2f4a2a', flatShading: true });
-    for (let z = 2; z > -26; z -= 5.5) {
-      for (const x of [-ARENA_HALF_W - 1.5, ARENA_HALF_W + 1.5]) {
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 3, 6), poleMat);
-        pole.position.set(x, 1.5, z); pole.castShadow = true; s.add(pole);
-        const lan = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.7, 0.55), lanternMat);
-        lan.position.set(x, 3.2, z); s.add(lan);
-      }
-    }
-    const glowL = new THREE.PointLight('#ff9a3c', 18, 16, 1.6); glowL.position.set(-ARENA_HALF_W, 3, -4); s.add(glowL);
-    const glowR = new THREE.PointLight('#ff9a3c', 18, 16, 1.6); glowR.position.set(ARENA_HALF_W, 3, -14); s.add(glowR);
-
-    // moon
-    const moon = new THREE.Mesh(new THREE.CircleGeometry(4, 32), new THREE.MeshBasicMaterial({ color: '#ffe6b3', fog: false }));
-    moon.position.set(9, 16, -55);
-    s.add(moon);
+  setShadows(on) {
+    this.shadows = on;
+    this.renderer.shadowMap.enabled = on;
+    this.sun.castShadow = on;
+    this.scene.traverse((o) => {
+      if (!o.material) return;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.needsUpdate = true;
+    });
   }
 
   resize() {
@@ -141,6 +149,7 @@ export class World {
     );
     this.camera.lookAt(this.camTarget);
     this.dangerLine.material.opacity = 0.55 + 0.3 * Math.sin(time * 5);
+    this.ambient?.update(dt);
   }
 
   render() { this.renderer.render(this.scene, this.camera); }

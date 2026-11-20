@@ -8,13 +8,14 @@
 // returns : flies to the aim point then homes back to the thrower
 // rolls   : lands and keeps rolling along the ground (always a vertical cut)
 // heavy   : smashes wooden crates instead of sticking
+// passes  : keeps going after a non-lethal hit (others embed in the body)
 // size    : blade radius (world units)
 // unlock  : level that must be cleared to unlock it (0 = start)
 
 export const WEAPONS = [
   {
     id: 'hira', name: 'Hira Star', short: 'Hira',
-    desc: 'Classic four-point star. Cuts one foe.',
+    desc: 'Classic star. Sticks in whatever it hits.',
     speed: 24, arc: true, pierce: 1, damage: 1, size: 0.32, cooldown: 0.22,
     unlock: 0, color: '#cfd8e3',
   },
@@ -26,21 +27,21 @@ export const WEAPONS = [
   },
   {
     id: 'kunai', name: 'Kunai', short: 'Kunai',
-    desc: 'Fast and straight. Pierces three foes.',
-    speed: 42, arc: false, pierce: 3, damage: 1, size: 0.22, cooldown: 0.25,
-    unlock: 6, color: '#9be7ff',
+    desc: 'Fast, straight, armor-piercing (2 dmg). Skewers three.',
+    speed: 42, arc: false, pierce: 3, damage: 2, size: 0.22, cooldown: 0.3,
+    unlock: 7, color: '#9be7ff',
   },
   {
     id: 'boomerang', name: 'Crescent Blade', short: 'Crescent',
-    desc: 'Flies out and comes back. Cuts on both legs.',
-    speed: 20, arc: false, pierce: 5, damage: 1, size: 0.38, returns: true, cooldown: 0.6,
-    unlock: 9, color: '#c3a6ff',
+    desc: 'Flies out and comes back, slicing through everything.',
+    speed: 20, arc: false, pierce: 5, damage: 1, size: 0.38, returns: true, passes: true, cooldown: 0.6,
+    unlock: 12, color: '#c3a6ff',
   },
   {
     id: 'oni', name: 'Oni Wheel', short: 'Oni',
-    desc: 'Heavy wheel that rolls through the horde. Double damage.',
-    speed: 15, arc: true, pierce: 6, damage: 2, size: 0.55, rolls: true, heavy: true, cooldown: 0.8,
-    unlock: 12, color: '#ff8a80',
+    desc: 'Heavy wheel that rolls through the horde. 3 dmg, smashes wood.',
+    speed: 15, arc: true, pierce: 6, damage: 3, size: 0.55, rolls: true, heavy: true, passes: true, cooldown: 0.8,
+    unlock: 17, color: '#ff8a80',
   },
 ];
 

@@ -8,10 +8,18 @@ import { Blade, launchVelocity, stepBlade } from './blades.js';
 import { Debris } from './debris.js';
 import { FX } from './fx.js';
 import { LEVELS } from './levels.js';
+import { makeObstacle } from './obstacles.js';
+import { themeFor } from './themes.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const AIM_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.1); // y = 1.1 (torso height)
 export const MAX_HEARTS = 3;
+
+/** Is this object still attached (through its parents) to a scene? */
+function inScene(o) {
+  while (o) { if (o.isScene) return true; o = o.parent; }
+  return false;
+}
 
 export class Game {
   constructor(canvas, overlay, audio) {
@@ -30,6 +38,7 @@ export class Game {
     this.slowmo = 0;
     this.listeners = {};
     this.ray = new THREE.Raycaster();
+    this.settings = { invincible: false };
     this.player = this.buildNinja();
     this.scene.add(this.player.group);
     this.resize();
@@ -81,6 +90,7 @@ export class Game {
     const L = LEVELS[levelIndex];
     this.levelIndex = levelIndex;
     this.level = L;
+    this.world.applyTheme(themeFor(L.world || 0));
     this.weapon = weapon;
     this.hearts = MAX_HEARTS;
     this.score = 0;
@@ -108,28 +118,9 @@ export class Game {
     this.fx.setTrail([]);
   }
 
-  addObstacle(o) {
-    const s = o.s || 1.2;
-    let mesh;
-    if (o.kind === 'steel') {
-      mesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(s / 2, s / 2, s * 1.3, 10),
-        new THREE.MeshStandardMaterial({ color: '#9aa5b4', metalness: 0.9, roughness: 0.3, flatShading: true }),
-      );
-      mesh.position.set(o.x, s * 0.65, o.z);
-    } else {
-      mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(s, s, s),
-        new THREE.MeshStandardMaterial({ color: '#8b5a2b', roughness: 0.9, flatShading: true }),
-      );
-      mesh.position.set(o.x, s / 2, o.z);
-      mesh.rotation.y = 0.3;
-    }
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    const ob = { ...o, mesh, radius: s * 0.75, broken: false };
-    mesh.userData.obstacle = ob;
-    this.scene.add(mesh);
+  addObstacle(spec) {
+    const ob = makeObstacle(spec);
+    this.scene.add(ob.mesh);
     this.obstacles.push(ob);
   }
 
@@ -146,13 +137,29 @@ export class Game {
     for (let i = 0; i < pts.length && !lock; i++) {
       this.ray.setFromCamera(this.world.ndc(pts[i].x, pts[i].y), cam);
       const hit = this.ray.intersectObjects(meshes, false)[0];
-      if (hit) lock = { enemy: hit.object.userData.enemy, point: hit.point.clone() };
+      if (hit) {
+        const enemy = hit.object.userData.enemy;
+        const kind = hit.object.userData.kind;
+        const limb = kind === 'leg' || kind === 'arm';
+        // Limb shots aim at the limb itself; everything else at the body's centre line.
+        const anchor = limb ? hit.object.getWorldPosition(new THREE.Vector3()) : enemy.center;
+        lock = { enemy, point: hit.point.clone(), anchor };
+        // The camera looks down steeply, so its ray touches the top-front of a body.
+        // Instead, find the height the player SEES: intersect the same ray with an
+        // upright plane through the monster's face (or through the limb), facing the camera.
+        const c = enemy.center;
+        const n = new THREE.Vector3(cam.position.x - c.x, 0, cam.position.z - c.z).normalize();
+        const front = limb ? anchor.clone() : c.clone().addScaledVector(n, (enemy.type.faceZ ?? 0.5) * enemy.scale);
+        const seen = new THREE.Vector3();
+        if (this.ray.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(n, front), seen)) {
+          lock.point.y = THREE.MathUtils.clamp(seen.y, 0.12, enemy.topY * enemy.scale);
+        }
+      }
     }
     let target;
     if (lock) {
       // lead the target: where will this point be when the blade arrives?
-      // aim at the body's centre line, but keep the height the swipe chose
-      const c = lock.enemy.center;
+      const c = lock.anchor;
       lock.point.x = c.x; lock.point.z = c.z;
       const local = lock.point.clone().sub(lock.enemy.group.position);
       target = lock.point.clone();
@@ -223,56 +230,89 @@ export class Game {
   // ---------- collision rules ----------
   onObstacle(b, hit) {
     const o = hit.object.userData.obstacle;
+    const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
     if (o.kind === 'steel') {
-      const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
       this.audio.clang();
       this.fx.sparks(hit.point, n, 14);
       return 'bounce';
     }
-    if (b.weapon.heavy && b.cutting) {
+    if (o.kind === 'wood' && b.weapon.heavy && b.cutting) {
       o.broken = true;
       this.scene.remove(o.mesh);
       this.obstacles.splice(this.obstacles.indexOf(o), 1);
+      // anything stuck in it falls out
+      for (const x of this.blades) {
+        if (x.stuckObstacle === o && x.state === 'stuck') { x.state = 'fall'; x.vel.set(0, 1, 0); }
+      }
       this.audio.smash();
-      this.fx.chips(o.mesh.position, '#a0703c', 30);
+      this.fx.chips(o.mesh.position, '#a0703c', 40);
       this.world.addShake(0.8);
       return 'pass';
+    }
+    if (o.kind === 'stone') {
+      this.audio.thunk();
+      this.fx.sparks(hit.point, n, 6);
+      this.fx.chips(hit.point, '#8d8a94', 5);
+      return 'drop';
     }
     this.audio.thunk();
     this.fx.chips(hit.point, '#a0703c', 8);
     return 'stick';
   }
 
-  onEnemy(b, enemy, point) {
+  onEnemy(b, enemy, point, mesh) {
     const w = b.weapon;
-    enemy.hp -= w.damage;
+    const zone = mesh ? enemy.zoneOf(mesh, point) : 'body';
+    const mult = zone === 'head' ? 2 : 1;
+    const dmg = w.damage * mult;
+    enemy.hp -= dmg;
     enemy.flash = 1;
+    b.attachTo = null;
+    b.attachDebris = false;
     const dir = b.vel.clone().normalize();
     const juice = enemy.type.juice;
+    const above = (k) => point.clone().setY(point.y + k);
+    if (zone === 'head') this.fx.text(above(1.5), 'HEADSHOT!', '#ffd166', 26);
+
     if (enemy.hp > 0) {
-      // non-lethal: lop off the nearest limb
-      const limb = enemy.detachNearestLimb(point);
-      if (limb) {
-        const v = enemy.vel.clone().multiplyScalar(0.5).addScaledVector(dir, 4);
-        v.y += 3;
-        for (const mesh of limb) { this.debris.fromMesh(mesh, v, 12); mesh.removeFromParent(); }
+      if (zone === 'limb') {
+        // a limb shot severs that limb; the blade rides along with it
+        const isLeg = enemy.legs.some((l) => l.meshes.includes(mesh));
+        const limb = enemy.detachLimbByMesh(mesh);
+        if (limb) {
+          const v = enemy.vel.clone().multiplyScalar(0.5).addScaledVector(dir, 4);
+          v.y += 3;
+          for (const m of limb) {
+            const d = this.debris.fromMesh(m, v, 12);
+            d.life += 2;
+            // blades already embedded in this limb move with it
+            for (const child of [...m.children]) {
+              const blade = child.userData.blade;
+              if (blade) { d.mesh.attach(child); blade.stuckTo = null; }
+            }
+            if (m === mesh) { b.attachTo = d.mesh; b.attachDebris = true; }
+            m.removeFromParent();
+          }
+          this.fx.text(above(1.1), isLeg ? 'LEG OFF!' : 'DISARMED!', '#9be7ff', 22);
+        }
       }
-      enemy.stagger = 0.35;
-      this.fx.juice(point, juice, 18, dir, 5);
+      enemy.stagger = zone === 'head' ? 0.55 : 0.3;
+      this.fx.juice(point, juice, zone === 'head' ? 26 : 16, dir, 5);
       this.fx.slash(point, dir, b.cutNormal(), 1.2);
-      this.fx.text(point.clone().setY(point.y + 1), `${enemy.hp} left`, '#ffd6a5', 24);
+      this.fx.text(above(0.8), `-${dmg}`, zone === 'head' ? '#ffd166' : '#ffd6a5', 22);
       this.audio.hit();
-      this.score += 25;
+      this.score += 25 * mult;
       this.emit('hud');
-      if (b.pierce > 1 || w.heavy) {
+      if (w.passes) {
         b.pierce--;
         b.vel.multiplyScalar(0.85);
+        if (b.pierce <= 0) b.state = 'spent';
         return 'pass';
       }
       return 'stick';
     }
     const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(b.cutNormal(), point);
-    this.kill(enemy, plane, dir, point, b.throwId);
+    this.kill(enemy, plane, dir, point, b.throwId, zone === 'head');
     b.pierce--;
     b.vel.multiplyScalar(0.92);
     if (b.pierce <= 0) b.state = 'spent';
@@ -280,7 +320,7 @@ export class Game {
   }
 
   /** Slice an enemy apart along `plane`. */
-  kill(enemy, plane, dir, point, throwId = null) {
+  kill(enemy, plane, dir, point, throwId = null, headshot = false) {
     enemy.alive = false;
     // blades stuck in the body drop out
     for (const b of this.blades) {
@@ -316,7 +356,7 @@ export class Game {
     const juice = enemy.type.juice;
     this.fx.juice(point, juice, 40, dir, 7);
     this.fx.juice(point, enemy.type.flesh, 14, plane.normal, 4);
-    this.fx.slash(point, dir, plane.normal, enemy.typeId === 'melon' ? 5 : 3);
+    this.fx.slash(point, dir, plane.normal, enemy.boss ? 5 : 3);
     for (let i = 0; i < 4; i++) {
       const p = enemy.group.position.clone();
       p.x += (Math.random() - 0.5) * 1.6; p.z += (Math.random() - 0.5) * 1.6;
@@ -324,7 +364,7 @@ export class Game {
     }
     this.audio.slice();
     setTimeout(() => this.audio.splat(), 40);
-    const boss = enemy.type.boss;
+    const boss = enemy.boss;
     this.slowmo = boss ? 0.6 : 0.08;
     this.world.addShake(boss ? 1.6 : 0.6);
 
@@ -332,7 +372,7 @@ export class Game {
       this.kills++;
       const n = (this.throwKills.get(throwId) || 0) + 1;
       this.throwKills.set(throwId, n);
-      const pts = enemy.type.points * n;
+      const pts = Math.round(enemy.type.points * n * (headshot ? 1.5 : 1));
       this.score += pts;
       this.fx.text(point.clone().setY(point.y + 0.8), `+${pts}`, '#fff', 30);
       if (n >= 2) {
@@ -405,7 +445,10 @@ export class Game {
       stepBlade(b, dt, world);
       if (b.state === 'stuck' && !b.stuckTo && b.age > b.ttl - 0.3) b.mesh.scale.multiplyScalar(0.85);
     }
-    for (const b of this.blades) if (b.state === 'dead') b.mesh.removeFromParent();
+    for (const b of this.blades) {
+      if (b.state === 'stuck' && !b.stuckTo && b.ttl === Infinity && !inScene(b.mesh)) b.state = 'dead';
+      if (b.state === 'dead') b.mesh.removeFromParent();
+    }
     this.blades = this.blades.filter((b) => b.state !== 'dead');
 
     this.debris.update(dt);
@@ -414,16 +457,22 @@ export class Game {
   }
 
   spawn(s) {
-    const e = new Enemy(s.type, s.x, SPAWN_Z - Math.random() * 1.5, { motion: s.motion, hp: s.hp, speed: s.speed });
+    const e = new Enemy(s.type, s.x, SPAWN_Z - Math.random() * 1.5, {
+      motion: s.motion, hp: s.hp, speed: s.speed, scale: s.scale, boss: s.boss,
+    });
     this.scene.add(e.group);
     this.enemies.push(e);
+    if (e.boss) {
+      this.fx.screenText(this.world.width / 2, this.world.height * 0.28, `${e.type.name.toUpperCase()} APPROACHES!`, '#ff4d6d', 30);
+      this.audio.lose();
+    }
   }
 
   breach(e) {
     // the monster reaches the dojo: lose a heart, it bursts
     const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(1, 0.3, 0).normalize(), e.center);
     this.kill(e, plane, new THREE.Vector3(0, 0, 1), e.center, null);
-    this.hearts--;
+    if (!this.settings.invincible) this.hearts--;
     this.world.addShake(1.2);
     this.audio.lose();
     this.emit('hurt');
@@ -465,8 +514,34 @@ export class Game {
   }
 
   // ---------- rendering ----------
+  drawHealthBars() {
+    if (this.state === 'idle') return;
+    const ctx = this.fx.octx;
+    const v = new THREE.Vector3();
+    for (const e of this.enemies) {
+      if (!e.alive || (e.hp === e.maxHp && !e.boss)) continue;
+      v.copy(e.group.position);
+      v.y += e.topY * e.scale + 0.2;
+      const p = this.world.toScreen(v);
+      if (p.behind) continue;
+      const w = e.boss ? 120 : 38, h = e.boss ? 9 : 6;
+      const k = Math.max(0, e.hp / e.maxHp);
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillRect(p.x - w / 2 - 2, p.y - 2, w + 4, h + 4);
+      ctx.fillStyle = k > 0.5 ? '#7bd389' : k > 0.25 ? '#ffd166' : '#ff4d6d';
+      ctx.fillRect(p.x - w / 2, p.y, w * k, h);
+      if (e.boss) {
+        ctx.font = '800 13px "Trebuchet MS", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#fff';
+        ctx.fillText(e.type.name, p.x, p.y - 8);
+      }
+    }
+  }
+
   render() {
     this.world.render();
     this.fx.drawOverlay(this.state === 'play' ? this.aim : null, this.blades);
+    this.drawHealthBars();
   }
 }

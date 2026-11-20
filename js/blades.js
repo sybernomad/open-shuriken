@@ -84,6 +84,7 @@ export class Blade {
     this.turnAt = target ? target.distanceTo(pos) / vel.length() : 1;
     this.gravity = w.arc;
     this.mesh = makeBladeMesh(w);
+    this.mesh.userData.blade = this;
     this.trail = [];
     this.stuckTo = null;
     this.ttl = Infinity;
@@ -158,10 +159,32 @@ function sweep(a, b, lateral, width, objects, normal = null, thick = 0) {
     ray.set(_a, _dir);
     ray.far = len;
     const hits = ray.intersectObjects(objects, false);
-    if (hits.length && (!best || hits[0].distance < best.distance)) best = hits[0];
+    // the centre ray decides what was hit whenever it connects; edge rays only
+    // count when the centre would have missed (they make throws forgiving)
+    if (hits.length && l === 0 && n === 0) {
+      best = hits[0];
+      best.center = hits[0].point.clone();
+      return best;
+    }
+    if (hits.length && (!best || hits[0].distance < best.distance)) {
+      best = hits[0];
+      // where the blade's CENTRE was at that moment (the offset ray only grazed)
+      best.center = hits[0].point.clone().addScaledVector(lateral, -l);
+      if (n) best.center.addScaledVector(normal, -n);
+    }
+  }
+  // Edge graze on a monster: if the blade's centre line is about to hit that same
+  // monster anyway, wait for it — so aiming at a leg hits the leg, not the belly above.
+  const enemy = best?.object.userData.enemy;
+  if (enemy) {
+    ray.set(a, _dir);
+    ray.far = len + LOOKAHEAD;
+    const ahead = ray.intersectObjects(objects, false)[0];
+    if (ahead && ahead.object.userData.enemy === enemy) return null;
   }
   return best;
 }
+const LOOKAHEAD = 1.0;
 
 /**
  * Advance a blade.
@@ -226,7 +249,15 @@ export function stepBlade(b, dt, world) {
       }
       if (res === 'stick') {
         b.pos.copy(oh.point);
-        b.state = 'stuck'; b.ttl = b.age + 1.5;
+        b.stuckObstacle = oh.object.userData.obstacle;
+        b.state = 'stuck'; b.ttl = b.age + 2.5;
+        break;
+      }
+      if (res === 'drop') {
+        const n = oh.face.normal.clone().transformDirection(oh.object.matrixWorld);
+        b.vel.reflect(n).multiplyScalar(0.2);
+        b.pos.copy(oh.point).addScaledVector(n, 0.05);
+        b.state = 'fall';
         break;
       }
     }
@@ -237,13 +268,16 @@ export function stepBlade(b, dt, world) {
       if (eh) {
         const enemy = eh.object.userData.enemy;
         b.hits.add(enemy.id);
-        const res = world.onEnemy(b, enemy, eh.point.clone(), eh.object);
+        const res = world.onEnemy(b, enemy, eh.center.clone(), eh.object);
         if (res === 'stick') {
+          // embed in the exact part that was hit (or the limb it just severed)
           b.pos.copy(eh.point);
+          b.mesh.position.copy(eh.point);
+          b.orient();
           b.state = 'stuck';
-          b.stuckTo = enemy;
+          b.stuckTo = b.attachDebris ? null : enemy;
           b.ttl = Infinity;
-          enemy.torso.attach(b.mesh);
+          (b.attachTo || eh.object).attach(b.mesh);
           break;
         }
       }

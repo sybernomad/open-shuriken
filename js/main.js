@@ -25,9 +25,14 @@ window.addEventListener('resize', () => game.resize());
 document.addEventListener('visibilitychange', () => { if (document.hidden) ui.pause(); });
 
 let last = performance.now();
+const fpsEl = document.getElementById('fps');
+let fpsFrames = 0, fpsT = 0;
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const raw = (now - last) / 1000;
+  const dt = Math.min(0.05, raw);
   last = now;
+  fpsFrames++; fpsT += raw;
+  if (fpsT >= 0.5) { fpsEl.textContent = `${Math.round(fpsFrames / fpsT)} fps`; fpsFrames = 0; fpsT = 0; }
   game.update(dt);
   game.render();
   requestAnimationFrame(frame);

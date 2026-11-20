@@ -1,6 +1,7 @@
 // UI System: menus, level select, HUD, results. Plain DOM over the canvas.
 
-import { LEVELS } from './levels.js';
+import { LEVELS, WORLD_NAMES } from './levels.js';
+import { THEMES } from './themes.js';
 import { WEAPONS, weaponById, drawWeapon } from './weapons.js';
 import { MAX_HEARTS } from './game.js';
 
@@ -19,8 +20,11 @@ export class UI {
     tap('btn-levels', () => this.showLevels());
     tap('btn-levels-back', () => this.show('title'));
     tap('btn-mute', () => this.toggleMute());
+    tap('btn-settings', () => this.showSettings());
+    tap('btn-levels-settings', () => this.showSettings());
+    tap('btn-settings-back', () => (this.settingsReturn === 'levels' ? this.showLevels() : this.show('title')));
     tap('btn-reset', () => {
-      if (confirm('Reset all progress and unlocked weapons?')) { this.progress.reset(); this.showLevels(); }
+      if (confirm('Reset all progress and unlocked weapons? Settings are kept.')) { this.progress.reset(); this.showSettings(); }
     });
     tap('btn-pause', () => this.pause());
     tap('btn-resume', () => this.resume());
@@ -39,13 +43,59 @@ export class UI {
 
     this.audio.setMuted(this.progress.data.muted);
     this.refreshMute();
+    this.applySettings();
+  }
+
+  // ---------- settings ----------
+  applySettings() {
+    const st = this.progress.settings;
+    this.game.world.setShadows(st.shadows);
+    this.game.settings.invincible = st.devUnlock && st.invincible;
+    $('fps').classList.toggle('hidden', !st.fps);
+  }
+
+  showSettings() {
+    if ($('screen-settings').classList.contains('hidden')) {
+      const from = ['title', 'levels'].find((n) => !$(`screen-${n}`).classList.contains('hidden'));
+      this.settingsReturn = from || 'title';
+    }
+    const st = this.progress.settings;
+    const rows = [
+      ['sound', 'Sound', !this.progress.data.muted, 'Synthesized sound effects'],
+      ['shadows', 'Shadows', st.shadows, 'Turn off for smoother play on older phones'],
+    ];
+    const dev = [
+      ['devUnlock', 'Unlock everything', st.devUnlock, 'All levels and weapons available (saved progress is untouched)'],
+      ['invincible', 'Invincible', st.invincible, 'Monsters crossing the line cost no hearts'],
+      ['fps', 'Show FPS', st.fps, 'Frame-rate counter in the corner'],
+    ];
+    const row = ([key, label, on, desc], disabled = false) =>
+      `<button class="toggle ${on ? 'on' : ''}" data-key="${key}" ${disabled ? 'disabled' : ''}>` +
+      `<span><b>${label}</b><small>${desc}</small></span><i>${on ? 'ON' : 'OFF'}</i></button>`;
+    $('settings-list').innerHTML = rows.map((r) => row(r)).join('');
+    $('dev-list').innerHTML = row(dev[0]) + row(dev[1], !st.devUnlock) + row(dev[2]);
+    for (const b of document.querySelectorAll('#screen-settings .toggle')) {
+      b.addEventListener('click', () => {
+        this.audio.unlock(); this.audio.click();
+        const k = b.dataset.key;
+        if (k === 'sound') this.toggleMute();
+        else {
+          st[k] = !st[k];
+          if (k === 'devUnlock' && !st[k]) st.invincible = false;
+        }
+        this.progress.save();
+        this.applySettings();
+        this.showSettings();
+      });
+    }
+    this.show('settings');
   }
 
   show(name) {
-    for (const s of ['title', 'levels', 'pause', 'result']) $(`screen-${s}`).classList.toggle('hidden', s !== name);
+    for (const s of ['title', 'levels', 'pause', 'result', 'settings']) $(`screen-${s}`).classList.toggle('hidden', s !== name);
     const inGame = name === null || name === 'pause' || name === 'result';
     $('hud').classList.toggle('hidden', !inGame);
-    if (name === 'title' || name === 'levels') this.game.state = 'idle';
+    if (name === 'title' || name === 'levels' || name === 'settings') this.game.state = 'idle';
   }
 
   toggleMute() {
@@ -60,22 +110,37 @@ export class UI {
   showLevels() {
     const grid = $('level-grid');
     grid.innerHTML = '';
+    const perWorld = new Map();
     LEVELS.forEach((L, i) => {
-      const n = i + 1;
-      const b = document.createElement('button');
-      b.className = 'level-btn';
-      if (i === LEVELS.length - 1) b.classList.add('boss');
-      const unlocked = this.progress.isUnlocked(n);
-      const stars = this.progress.starsFor(n);
-      b.innerHTML = unlocked
-        ? `${n}<span class="s">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</span>`
-        : `🔒`;
-      b.title = L.name;
-      if (!unlocked) b.classList.add('locked');
-      else b.addEventListener('click', () => { this.audio.unlock(); this.audio.click(); this.start(i); });
-      grid.appendChild(b);
+      if (!perWorld.has(L.world)) perWorld.set(L.world, []);
+      perWorld.get(L.world).push(i);
     });
-    $('stars-total').textContent = `★ ${this.progress.totalStars} / ${LEVELS.length * 3}`;
+    for (const [w, idxs] of perWorld) {
+      const theme = THEMES[w];
+      const sec = document.createElement('div');
+      sec.className = 'world';
+      sec.style.setProperty('--world', theme.accent);
+      sec.style.setProperty('--world-bg', theme.bg);
+      sec.innerHTML = `<h3>World ${w + 1} · ${WORLD_NAMES[w]}</h3>`;
+      const row = document.createElement('div');
+      row.className = 'level-row';
+      for (const i of idxs) {
+        const L = LEVELS[i], n = i + 1;
+        const b = document.createElement('button');
+        b.className = 'level-btn';
+        if (/BOSS/.test(L.name)) b.classList.add('boss');
+        const unlocked = this.progress.isUnlocked(n);
+        const stars = this.progress.starsFor(n);
+        b.innerHTML = unlocked ? `${n}<span class="s">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</span>` : '🔒';
+        b.title = L.name;
+        if (!unlocked) b.classList.add('locked');
+        else b.addEventListener('click', () => { this.audio.unlock(); this.audio.click(); this.start(i); });
+        row.appendChild(b);
+      }
+      sec.appendChild(row);
+      grid.appendChild(sec);
+    }
+    $('stars-total').textContent = `★ ${this.progress.totalStars} / ${LEVELS.length * 3}` + (this.progress.dev ? '  ·  DEV UNLOCK ON' : '');
     $('arsenal').innerHTML = WEAPONS.map((w) => {
       const ok = this.progress.weaponUnlocked(w);
       return `<span class="w ${ok ? '' : 'locked'}">${ok ? w.name : `🔒 ${w.name} · clear ${w.unlock}`}</span>`;
@@ -148,7 +213,7 @@ export class UI {
   updateHud() {
     const g = this.game;
     if (!g.level) return;
-    $('hud-level').textContent = `Level ${g.levelIndex + 1}`;
+    $('hud-level').textContent = `Level ${g.levelIndex + 1} · ${WORLD_NAMES[g.level.world || 0]}`;
     $('hud-name').textContent = g.level.name;
     $('hud-score').textContent = g.score.toLocaleString();
     const hearts = $('hud-ammo');
@@ -164,7 +229,7 @@ export class UI {
 
   showResult(r) {
     const level = this.current + 1;
-    $('result-title').textContent = r.won ? (level === LEVELS.length ? 'Tyrant toppled!' : 'Level cleared!') : 'Level failed';
+    $('result-title').textContent = r.won ? (level === LEVELS.length ? 'Tyrant toppled!' : /BOSS/.test(this.game.level.name) ? 'Boss defeated!' : 'Level cleared!') : 'Level failed';
     const starsEl = $('result-stars');
     starsEl.innerHTML = '<i></i><i></i><i></i>';
     starsEl.classList.toggle('hidden', !r.won);
