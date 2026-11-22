@@ -3,7 +3,7 @@
 // can be sliced by a plane or knocked off on its own.
 import * as THREE from 'three';
 import { prepGeometry } from './slicer.js';
-import { PLAYER_POS } from './world.js';
+import { PLAYER_POS, ARENA_HALF_W } from './world.js';
 
 const TAU = Math.PI * 2;
 
@@ -100,11 +100,12 @@ export const ENEMY_TYPES = {
   chili: {
     name: 'Chilifiend', hp: 2, speed: 3.3, points: 180, scale: 1, motion: 'run',
     skin: '#ef233c', flesh: '#ffd6a5', juice: '#ff4d00', limb: '#2b9348',
-    torso: () => deform(new THREE.ConeGeometry(0.34, 1.6, 7, 4).rotateX(Math.PI), (v) => {
-      v.x += (v.y - 0.8) * (v.y - 0.8) * 0.25;
+    // tapers toward the bottom but keeps a base for the legs; gentle bend at the top
+    torso: () => deform(new THREE.CylinderGeometry(0.34, 0.15, 1.6, 7, 4), (v) => {
+      v.x += Math.max(0, v.y - 0.2) ** 2 * 0.25;
     }),
-    torsoH: 1.6, eyes: 2, eyeY: 0.4, faceZ: 0.27,
-    accents: (A) => [A.cyl(0.07, 0.35, 'limb', [0, 0.95, 0], [0, 0, 0.4])],
+    torsoH: 1.6, hipW: 0.11, eyes: 2, eyeY: 0.4, faceZ: 0.27,
+    accents: (A) => [A.cyl(0.07, 0.35, 'limb', [0.12, 0.95, 0], [0, 0, 0.4])],
   },
   melon: {
     name: 'Melonarch', hp: 20, speed: 0.7, points: 5000, scale: 2.0, boss: true, armW: 0.85,
@@ -259,6 +260,13 @@ export class Enemy {
     this.vel = new THREE.Vector3();
     this.walkT = Math.random() * 10;
     this.zigDir = Math.random() < 0.5 ? -1 : 1;
+    // per-monster personality for the walk cycle
+    this.flail = (0.8 + Math.random() * 0.5) * (this.boss ? 0.7 : 1);
+    this.wobble = 0.8 + Math.random() * 0.5;
+    this.armPhase = Math.random() * TAU;
+    this.steerMemo = new Map(); // obstacle -> which end to walk around
+    this.stuckT = 0;
+    this.bestZ = z;
 
     this.skinMat = mat(t.skin);
     this.bodyMat = [this.skinMat, K.flesh];
@@ -332,7 +340,7 @@ export class Enemy {
     this.arms = [];
     for (const side of [-1, 1]) {
       const hip = new THREE.Group();
-      hip.position.set(side * 0.2, LEG_H, 0);
+      hip.position.set(side * (t.hipW ?? 0.2), LEG_H, 0);
       const leg = part(K.leg, K.limbMat, 'leg');
       const foot = part(K.foot, K.limbMat, 'leg');
       hip.add(leg, foot);
@@ -379,9 +387,10 @@ export class Enemy {
     }
     // steer around obstacles (oriented boxes / circles on the floor)
     const rad = 0.45 * this.scale;
+    const heading = dir.clone(); // every obstacle judges against the same heading, so pushes don't fight
     for (const o of obstacles) {
       if (o.broken) continue;
-      const push = o.steer(pos, rad, dir);
+      const push = o.steer(pos, rad, heading, this.steerMemo, PLAYER_POS);
       if (push) dir.add(push);
     }
     dir.normalize();
@@ -395,6 +404,14 @@ export class Enemy {
     if (this.stagger > 0) speed *= -0.6; // knocked back briefly
     this.vel.copy(dir).multiplyScalar(speed);
     pos.addScaledVector(this.vel, dt);
+    pos.x = Math.max(-ARENA_HALF_W + rad, Math.min(ARENA_HALF_W - rad, pos.x));
+
+    // stuck detection: no forward progress for a while -> try the other way around
+    if (pos.z > this.bestZ + 0.25) { this.bestZ = pos.z; this.stuckT = 0; }
+    else if (this.stagger <= 0 && (this.stuckT += dt) > 2) {
+      this.stuckT = 0;
+      for (const [k, v] of this.steerMemo) this.steerMemo.set(k, -v);
+    }
 
     // face movement direction (smoothly)
     const yaw = Math.atan2(dir.x, dir.z);
@@ -402,15 +419,35 @@ export class Enemy {
     dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     this.group.rotation.y += dy * Math.min(1, dt * 6);
 
-    // walk cycle
+    // walk cycle: waddling body, flailing arms
     const f = (this.motion === 'run' ? 11 : 7) * Math.min(1.4, this.speed / 1.7);
-    const s = Math.sin(this.walkT * f + this.phase);
-    for (const l of this.legs) l.pivot.rotation.x = s * 0.7 * l.side;
-    for (const a of this.arms) a.pivot.rotation.x = -s * 0.8 * a.side;
-    this.body.position.y = Math.abs(s) * 0.07 + hopY;
-    this.body.rotation.z = s * 0.08;
+    const ph = this.walkT * f + this.phase;
+    const s = Math.sin(ph);
+    const w = this.wobble, fl = this.flail;
+    for (const l of this.legs) {
+      l.pivot.rotation.x = s * 0.8 * l.side;
+      l.pivot.rotation.z = -Math.max(0, s * l.side) * 0.18 * l.side; // knees splay out on the step
+    }
+    const t = this.walkT, ap = this.armPhase;
+    const panic = this.stagger > 0 ? 1 : 0;
+    for (const a of this.arms) {
+      const o = a.side * 1.7 + ap;
+      // big swings plus a faster, out-of-sync jitter so the arms never move in lockstep
+      const swing = -s * 1.1 * a.side + Math.sin(t * f * 1.7 + o) * 0.45;
+      const flap = 0.5 + Math.sin(t * f * 0.9 + o) * 0.35 + Math.sin(t * f * 2.3 + o * 2) * 0.2 + 0.25;
+      a.pivot.rotation.x = (swing - panic * 1.6) * fl;
+      a.pivot.rotation.z = a.side * (0.5 + flap * fl + panic * 0.9);
+      a.pivot.rotation.y = Math.sin(t * f * 1.3 + o) * 0.35 * fl;
+    }
+    this.body.position.y = Math.abs(s) * 0.12 * w + hopY;
+    // side-to-side waddle, a little forward/back rocking and a twist with each step
+    this.body.rotation.z = s * 0.2 * w + Math.sin(t * 2.1 + this.phase) * 0.05;
+    this.body.rotation.y = Math.sin(ph + 0.6) * 0.18 * w;
+    // rock around the hips rather than the floor so the torso stays on the legs
+    this.body.position.x = LEG_H * Math.sin(this.body.rotation.z);
     for (const l of this.legs) l.pivot.position.y = LEG_H + hopY;
-    this.body.rotation.x = this.stagger > 0 ? -0.35 : this.motion === 'run' ? 0.15 : 0;
+    this.body.rotation.x = (this.stagger > 0 ? -0.35 : this.motion === 'run' ? 0.15 : 0)
+      + Math.sin(ph * 2) * 0.05 * w;
   }
 
   /** Remove the limb that owns `mesh`. Returns its meshes or null. */

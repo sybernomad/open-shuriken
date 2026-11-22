@@ -4,6 +4,7 @@
 //   stone : blades clink off and drop
 // Every obstacle also knows how to push walking monsters around itself.
 import * as THREE from 'three';
+import { ARENA_HALF_W } from './world.js';
 
 const MATS = {
   wood: () => new THREE.MeshStandardMaterial({ color: '#8b5a2b', roughness: 0.9, flatShading: true }),
@@ -80,10 +81,24 @@ export function makeObstacle(spec) {
   mesh.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
 
   const cos = Math.cos(rot), sin = Math.sin(rot);
+  /** +1 / -1: the end of the long side to walk around, by detour length (ends past the arena edge are ruled out). */
+  const pickEnd = (pos, rad, goal, longX) => {
+    const cx = mesh.position.x, cz = mesh.position.z;
+    const reach = (longX ? hw : hd) + rad + 0.5;
+    let best = 1, bestCost = Infinity;
+    for (const sg of [1, -1]) {
+      const lx = longX ? sg * reach : 0, lz = longX ? 0 : sg * reach;
+      const ex = cx + lx * cos + lz * sin, ez = cz - lx * sin + lz * cos;
+      let cost = Math.hypot(ex - pos.x, ez - pos.z) + (goal ? Math.hypot(goal.x - ex, goal.z - ez) : 0);
+      if (Math.abs(ex) > ARENA_HALF_W - rad) cost += 100; // no squeezing past the edge of the arena
+      if (cost < bestCost) { bestCost = cost; best = sg; }
+    }
+    return best;
+  };
   const ob = {
     kind, shape, mesh, broken: false, height: h,
     /** Steering push for a monster at `pos` with radius `rad` heading `dir`. May nudge pos out. */
-    steer(pos, rad, dir) {
+    steer(pos, rad, dir, memo, goal) {
       const cx = mesh.position.x, cz = mesh.position.z;
       if (circle) {
         const dx = pos.x - cx, dz = pos.z - cz;
@@ -125,11 +140,16 @@ export function makeObstacle(spec) {
       }
       const k = Math.max(0, (margin - d) / margin);
       out.x += n.x * k * 2.5; out.z += n.z * k * 2.5;
-      // slide toward the nearer end of the wall's long side
+      // slide around whichever end of the long side gives the shorter trip to the goal
       const longX = hw >= hd;
-      const along = longX ? l.x : l.z;
-      // spec.slide forces the way around (+1 / -1 along the long side), e.g. for maze walls
-      const sign = spec.slide ?? (Math.abs(along) > 0.05 ? Math.sign(along) : (Math.sign(-cx) || 1));
+      let sign = spec.slide; // forces the way around (+1 / -1 along the long side), e.g. for maze walls
+      if (sign == null) {
+        sign = memo?.get(ob);
+        if (sign == null) {
+          sign = pickEnd(pos, rad, goal, longX);
+          memo?.set(ob, sign); // remember, so a monster never dithers at the middle of a wall
+        }
+      }
       const t = longX ? toWorldDir(sign, 0) : toWorldDir(0, sign);
       const slide = blocking ? 2.4 : k * 1.5;
       out.x += t.x * slide; out.z += t.z * slide;
