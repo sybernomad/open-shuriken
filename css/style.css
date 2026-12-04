@@ -99,11 +99,12 @@ canvas#game, canvas#overlay {
 .logo .tag { color: var(--muted); margin: 6px 0 0; font-size: 16px; }
 .logo-star {
   width: 96px; height: 96px; margin: 0 auto;
-  background: conic-gradient(from 45deg, #e5e7eb, #9ca3af, #e5e7eb, #9ca3af, #e5e7eb);
+  background: conic-gradient(from 45deg, #e6f5ff, #5cb8ff, #e6f5ff, #5cb8ff, #e6f5ff);
   clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);
   animation: spin 2.4s linear infinite;
-  filter: drop-shadow(0 0 12px rgba(255, 255, 255, 0.4));
 }
+/* clip-path would cut off a glow on the star itself, so the wrapper glows */
+.logo-glow { filter: drop-shadow(0 0 8px #3da5ff) drop-shadow(0 0 20px rgba(61, 165, 255, 0.75)); }
 @keyframes spin { to { transform: rotate(360deg); } }
 .foot { color: var(--muted); font-size: 13px; margin: 0; }
 .install { margin-top: -4px; }
@@ -253,3 +254,9 @@ canvas#game, canvas#overlay {
   position: fixed; right: 8px; bottom: calc(76px + var(--safe-bottom)); z-index: 6;
   font: 700 12px monospace; color: #7bd389; background: rgba(0, 0, 0, 0.5); padding: 2px 6px; border-radius: 6px;
 }
+
+/* ---------- challenges ---------- */
+.hud-challenge { color: #9be7ff; font-weight: 700; }
+.level-btn .gem { display: block; font-size: 11px; line-height: 1; color: rgba(255, 255, 255, 0.35); }
+.level-btn .gem.on { color: #5cc8ff; text-shadow: 0 0 6px #3da5ff; }
+.hint { white-space: pre-line; }

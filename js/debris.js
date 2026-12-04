@@ -88,8 +88,13 @@ export class Debris {
         _q.setFromAxisAngle(_axis, w * dt);
         d.mesh.quaternion.premultiply(_q);
       }
+      const pos = d.mesh.position;
+      // pieces over a chasm fall in and are gone
+      if (this.isPit?.(pos.x, pos.z) && pos.y < d.r) {
+        if (pos.y < -5) { this.remove(d); continue; }
+      }
       const floor = d.r * 0.55;
-      if (d.mesh.position.y < floor) {
+      if (d.mesh.position.y < floor && !(this.isPit?.(pos.x, pos.z))) {
         d.mesh.position.y = floor;
         if (d.vel.y < -3 && this.fx) this.fx.splat(d.mesh.position, d.mesh.userData.juice, 0.35 + d.r * 0.4);
         if (d.vel.y < 0) d.vel.y *= -0.3;

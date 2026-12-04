@@ -9,6 +9,7 @@ export const THEMES = [
     hemi: ['#c9b8ff', '#3a2a1c', 1.5], sun: ['#fff1d6', 2.2], rim: ['#ff6fa8', 0.7], glow: ['#ff9a3c', 18],
     sky: { color: '#ffe6b3', r: 4, pos: [9, 16, -55] }, gate: '#7a1f2b',
     ambient: { type: 'fireflies', color: '#ffd27a', size: 0.12, count: 60 },
+    pit: { depth: 3.3, word: 'INTO THE VOID!', liquid: '#140c22', glow: '#2a1240', wall: '#3a3048', rim: '#6a5c82', bridge: '#8b5a2b' },
   },
   {
     id: 'bamboo', name: 'Bamboo Grove', accent: '#7bd389',
@@ -16,6 +17,7 @@ export const THEMES = [
     hemi: ['#e8ffe0', '#2a3a20', 1.8], sun: ['#fff6d0', 2.6], rim: ['#b7ffcf', 0.5], glow: ['#d8ff9a', 8],
     sky: { color: '#fffbe0', r: 3, pos: [-10, 20, -55] }, gate: '#6f6f6a',
     ambient: { type: 'fireflies', color: '#e9ff8a', size: 0.1, count: 120 },
+    pit: { liquid: '#2f7f86', wall: '#3d5a32', rim: '#8d8a80', bridge: '#9a6a36' },
   },
   {
     id: 'sakura', name: 'Sakura Sunset', accent: '#ff9ec7',
@@ -23,6 +25,7 @@ export const THEMES = [
     hemi: ['#ffd6e6', '#4a2a30', 1.6], sun: ['#ffc890', 2.8], rim: ['#ff6f91', 0.9], glow: ['#ff9ec7', 10],
     sky: { color: '#ffb36b', r: 6, pos: [0, 9, -58] }, gate: '#d94f70',
     ambient: { type: 'petals', color: '#ffc4dc', size: 0.16, count: 220 },
+    pit: { liquid: '#3d7fb0', wall: '#5a3440', rim: '#c9a0ae', bridge: '#c1272d', beam: '#5a1a1e' },
   },
   {
     id: 'frozen', name: 'Frozen Pantry', accent: '#8fd3ff',
@@ -30,6 +33,7 @@ export const THEMES = [
     hemi: ['#ffffff', '#6f8fb0', 1.7], sun: ['#ffffff', 2.1], rim: ['#9fd8ff', 0.8], glow: ['#9fd8ff', 8],
     sky: { color: '#fff7d6', r: 3.5, pos: [-9, 19, -55] }, gate: '#7fc4ef',
     ambient: { type: 'snow', color: '#ffffff', size: 0.14, count: 320 },
+    pit: { word: 'BRRR-SPLASH!', liquid: '#2f7fc0', glow: '#0a3a6a', wall: '#8fb4d6', rim: '#ffffff', bridge: '#a0b8cc', beam: '#5e7890' },
   },
   {
     id: 'volcano', name: 'Hot Sauce Volcano', accent: '#ff7a1a',
@@ -37,6 +41,23 @@ export const THEMES = [
     hemi: ['#ffae7a', '#2a0c08', 1.8], sun: ['#ffc080', 2.3], rim: ['#ff3b1f', 1.2], glow: ['#ff5a1f', 26],
     sky: { color: '#ff5a1f', r: 2.5, pos: [-12, 14, -55] }, gate: '#1c1414',
     ambient: { type: 'embers', color: '#ff8a3c', size: 0.13, count: 200 },
+    pit: { word: 'SIZZLE!', liquid: '#ff5a1f', glow: '#ff3b0a', wall: '#3a1a14', rim: '#1c1414', bridge: '#4a3a34', beam: '#1c1414' },
+  },
+  {
+    id: 'canyon', name: 'Wasabi Canyon', accent: '#b5e655',
+    bg: '#e0a96d', fog: [22, 54], floor: '#b9814f', grid: ['#cf9a62', '#a8733f'],
+    hemi: ['#fff0d8', '#5a3a20', 1.7], sun: ['#ffe2b8', 2.7], rim: ['#b5e655', 0.5], glow: ['#ffcf7a', 6],
+    sky: { color: '#fff4d6', r: 4, pos: [10, 18, -56] }, gate: '#3f8f5a',
+    ambient: { type: 'dust', color: '#f6dcb4', size: 0.12, count: 140 },
+    pit: { depth: 3.3, word: 'BYE-BYE!', liquid: '#2b3d22', glow: '#16240f', wall: '#7a4a2a', rim: '#d9a06a', bridge: '#9a6a36', beam: '#4a2e18' },
+  },
+  {
+    id: 'market', name: 'Night Market', accent: '#ff7ac6',
+    bg: '#111a3a', fog: [22, 50], floor: '#3c3752', grid: ['#5c5680', '#48435f'],
+    hemi: ['#a9b8ff', '#2a1a30', 1.6], sun: ['#c9d6ff', 1.7], rim: ['#ff5fa2', 1.0], glow: ['#ff7ac6', 20],
+    sky: { color: '#f6f1d1', r: 3, pos: [-10, 17, -55] }, gate: '#c1121f',
+    ambient: { type: 'lanterns', color: '#ffb35c', size: 0.32, count: 45 },
+    pit: { liquid: '#1f4f7a', glow: '#0c2a4a', wall: '#2c2840', rim: '#8a84a8', bridge: '#b5452a', beam: '#3a1a14' },
   },
 ];
 
@@ -160,6 +181,65 @@ const PROPS = {
       r.position.set(side * rnd(8.5, 15), rnd(0.2, 0.8), rnd(-34, 6)); r.rotation.set(rnd(0, 3), rnd(0, 3), 0); r.castShadow = true; g.add(r);
     }
   },
+  canyon(g, t) {
+    { const gate = torii(t.gate, '#24402f'); gate.position.z = -25; g.add(gate); }
+    // layered sandstone mesas
+    const bands = [std('#c27a45'), std('#a85f34'), std('#d99a5f')];
+    for (let i = 0; i < 18; i++) {
+      const side = i % 2 ? 1 : -1;
+      const x = side * rnd(11, 19), z = -36 + i * 2.6 + rnd(-1, 1);
+      let y = 0;
+      const r = rnd(1.6, 3);
+      for (let k = 0; k < 3; k++) {
+        const h = rnd(1.2, 2.6);
+        const m = new THREE.Mesh(new THREE.CylinderGeometry(r * (1 - k * 0.12), r * (1.05 - k * 0.1), h, 7), bands[(i + k) % 3]);
+        m.position.set(x, y + h / 2, z); m.castShadow = true; g.add(m);
+        y += h;
+      }
+    }
+    // wasabi plants and boulders along the edge
+    const leaf = std('#7cc242'), stone = std('#9a6a48');
+    for (const [x, z] of sides(4.5, 3, -26, 9.2)) {
+      for (let k = 0; k < 4; k++) {
+        const l = new THREE.Mesh(new THREE.ConeGeometry(0.28, 1.2, 4), leaf);
+        l.position.set(x + rnd(-0.3, 0.3), 0.55, z + rnd(-0.3, 0.3)); l.rotation.set(rnd(-0.5, 0.5), 0, rnd(-0.5, 0.5)); g.add(l);
+      }
+      const b = new THREE.Mesh(new THREE.DodecahedronGeometry(rnd(0.4, 0.8), 0), stone);
+      b.position.set(x + Math.sign(x) * 1.2, 0.3, z + 1.5); b.castShadow = true; g.add(b);
+    }
+  },
+  market(g, t) {
+    { const gate = torii(t.gate, '#2b1a20'); gate.position.z = -25; g.add(gate); }
+    // food stalls with striped awnings
+    const wood = std('#5a3a24');
+    const awn = [std('#e63946'), std('#f1faee'), std('#ffb703'), std('#3a86ff')];
+    for (const [x, z] of sides(5, 1, -26, 11)) {
+      const stall = new THREE.Group();
+      const counter = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.1, 1.4), wood); counter.position.y = 0.55; stall.add(counter);
+      for (const px of [-1.1, 1.1]) {
+        const p = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.6, 0.12), wood); p.position.set(px, 1.3, 0.6); stall.add(p);
+      }
+      for (let k = 0; k < 4; k++) {
+        const a = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.08, 1.8), awn[(k + (z | 0)) & 1 ? 0 : 1 + (k % 3)]);
+        a.position.set(-0.9 + k * 0.6, 2.6, 0.2); a.rotation.x = 0.25; stall.add(a);
+      }
+      const hang = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), std('#ff4d6d', { emissive: '#ff2a50', emissiveIntensity: 1.4 }));
+      hang.scale.y = 1.3; hang.position.set(1.1, 2.2, 0.75); stall.add(hang);
+      stall.position.set(x, 0, z); stall.rotation.y = x < 0 ? Math.PI / 2 : -Math.PI / 2;
+      stall.traverse((o) => { o.castShadow = true; });
+      g.add(stall);
+    }
+    // strings of glowing paper lanterns over the street
+    const lan = [std('#ff4d6d', { emissive: '#ff2a50', emissiveIntensity: 1.4 }), std('#ffd166', { emissive: '#ffb703', emissiveIntensity: 1.4 })];
+    // (kept high and far back so they never hide the monsters)
+    for (const z of [-30, -22]) {
+      for (let i = 0; i <= 14; i++) {
+        const u = i / 14, x = -12 + u * 24, y = 9 - Math.sin(u * Math.PI) * 1.2;
+        const l = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), lan[i % 2]);
+        l.scale.y = 1.3; l.position.set(x, y, z); g.add(l);
+      }
+    }
+  },
 };
 
 export function buildProps(theme) {
@@ -199,12 +279,15 @@ export function buildAmbient(theme) {
   const B = { x: 16, y0: 0, y1: 14, z0: -40, z1: 8 };
   const reset = (i, anywhere) => {
     pos[i * 3] = rnd(-B.x, B.x);
-    pos[i * 3 + 1] = anywhere ? rnd(B.y0, B.y1) : a.type === 'embers' ? 0 : B.y1;
+    pos[i * 3 + 1] = anywhere ? rnd(B.y0, B.y1) : a.type === 'embers' || a.type === 'lanterns' ? 0 : a.type === 'dust' ? rnd(0, 5) : B.y1;
+    if (!anywhere && a.type === 'dust') pos[i * 3] = -B.x;
     pos[i * 3 + 2] = rnd(B.z0, B.z1);
   };
   for (let i = 0; i < n; i++) {
     reset(i, true);
     const v = a.type === 'snow' ? [rnd(-0.3, 0.3), rnd(-1.6, -0.8), rnd(-0.2, 0.2)]
+      : a.type === 'dust' ? [rnd(0.8, 1.8), rnd(-0.15, 0.15), rnd(-0.2, 0.2)]
+      : a.type === 'lanterns' ? [rnd(-0.15, 0.15), rnd(0.25, 0.6), rnd(-0.1, 0.1)]
       : a.type === 'petals' ? [rnd(0.3, 1), rnd(-1, -0.5), rnd(-0.3, 0.3)]
         : a.type === 'embers' ? [rnd(-0.3, 0.3), rnd(1, 2.4), rnd(-0.2, 0.2)]
           : [rnd(-0.4, 0.4), rnd(-0.2, 0.2), rnd(-0.4, 0.4)];
@@ -214,7 +297,7 @@ export function buildAmbient(theme) {
   geom.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   const mat = new THREE.PointsMaterial({
     color: a.color, size: a.size * 1.3, transparent: true, opacity: 0.9, depthWrite: false, map: softDot(),
-    blending: a.type === 'snow' || a.type === 'petals' ? THREE.NormalBlending : THREE.AdditiveBlending,
+    blending: a.type === 'snow' || a.type === 'petals' || a.type === 'dust' ? THREE.NormalBlending : THREE.AdditiveBlending,
   });
   const points = new THREE.Points(geom, mat);
   points.frustumCulled = false;
@@ -231,6 +314,7 @@ export function buildAmbient(theme) {
         pos[i * 3 + 2] += v[2] * dt;
         const y = pos[i * 3 + 1];
         if (y < 0 || y > B.y1 || Math.abs(pos[i * 3]) > B.x + 2) reset(i, a.type === 'fireflies');
+        if (a.type === 'lanterns' && y > B.y1 - 0.5) reset(i, false);
       }
       if (a.type === 'fireflies') mat.opacity = 0.6 + 0.35 * Math.sin(t * 3);
       geom.attributes.position.needsUpdate = true;

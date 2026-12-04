@@ -1,6 +1,6 @@
 # Open Shuriken
 
-A 3D arcade game where you throw ninja stars at **monster produce and condiments** as they march toward your dojo. There are 25 levels across 5 themed worlds, with 17 kinds of monster and a boss at the end of each world.
+A 3D arcade game where you throw ninja stars at **monster produce and condiments** as they march toward your dojo. There are 35 levels across 7 themed worlds, with 25 kinds of monster and a boss at the end of each world. Every level also has an optional challenge that earns a gem.
 
 **Swipe toward a monster to throw at it.** The angle of your swipe sets the angle of the cut. A sideways swipe slices it horizontally, and an upward flick splits it down the middle. Monsters are cut into real 3D pieces with exposed flesh on the cut faces. You lose a heart each time a monster crosses the red line.
 
@@ -12,7 +12,13 @@ A 3D arcade game where you throw ninja stars at **monster produce and condiments
 | Body | Normal damage |
 | Arm or leg | Normal damage, and that limb is severed. Monsters missing a leg hop slowly. |
 
-Stars stay embedded in a monster (or in its severed limb) until it's defeated, then they drop out. The Crescent Blade and Oni Wheel keep going after a non-lethal hit.
+Stars stay embedded in a monster (or in its severed limb) until it's defeated, then they drop out. The Crescent Blade and Oni Wheel keep going after a non-lethal hit. All blades glow electric blue.
+
+**Knockback and bridges.** Every non-lethal hit shoves the monster in the direction you swiped, mostly sideways. Some levels have a chasm, river, canal or lava flow that monsters can only cross on bridges. They never walk off by themselves, but a sideways swipe at a monster on a bridge can knock it over the edge, for 1.5× its points.
+
+**Shields.** Some monsters carry a wooden shield (breaks after 2 hits, blades stick in it) or a steel one (breaks after 3 hits, blades ricochet). A shield covers everything below the eyes, so headshots and lobs over the top still land. The Kunai and the Oni Wheel break a shield in one hit, and cutting off the arm that holds it drops it.
+
+**Challenges.** Each level has a goal such as "Land 6 headshots", "Knock 4 monsters off a bridge", "Break 8 shields", "Slice 4 monsters with one throw", "Don't lose a heart" or "Win using only the Kunai". Progress shows under the level name, and completing it earns that level's gem (◆) in the level select.
 
 The camera is a fixed, elevated perspective view looking down the arena. You never move a character; you only interact through 2D touch gestures.
 
@@ -61,11 +67,13 @@ Open the Pages URL in Chrome. Then tap **Install app** on the title screen, or u
 | Fragment physics | `js/debris.js` | Sliced halves and severed limbs tumble, bounce, drip and can be re-sliced in mid-air |
 | Enemy | `js/enemies.js` | 17 low-poly monsters built from separate parts (torso, googly eyes, fanged mouth, limbs, accents), with walk, zig-zag, hop and run cycles, hit zones and limb loss |
 | Obstacles | `js/obstacles.js` | Crates, barrels, long walls and pillars in wood, steel or stone, plus steering that slides monsters around them |
+| Chasms | `js/chasms.js` | Gaps across the arena with bridges: steering to the best bridge, keeping walkers on the deck, and knock-off detection |
+| Challenges | `js/challenges.js` | Per-level goals, HUD progress text and completion checks |
 | Themes | `js/themes.js` | Per-world sky, fog, floor, lighting, scenery and ambient particles |
 | World | `js/world.js` | Renderer, fixed elevated perspective camera (adapts to portrait), lights and shadows, arena |
 | Level manager | `js/game.js` | Wave spawning, hit/kill/dismember rules, combos, hearts, win/lose |
-| Levels | `js/levels.js` | 25 wave-based levels in 5 worlds, each ending in a boss |
-| Progression | `js/progress.js` | Stars, best scores, weapon unlocks and settings saved in localStorage |
+| Levels | `js/levels.js` | 35 wave-based levels in 7 worlds, each ending in a boss, each with a challenge |
+| Progression | `js/progress.js` | Stars, gems, best scores, weapon unlocks and settings saved in localStorage |
 | VFX | `js/fx.js` | Instanced juice and sparks, floor splats, slash flashes, plus a 2D overlay for the swipe trail, aim reticle and floating text |
 | Audio | `js/audio.js` | All sounds synthesized with WebAudio |
 | UI | `js/ui.js`, `index.html`, `css/style.css` | Menus, HUD (hearts, monsters left), weapon bar, results |
@@ -87,10 +95,12 @@ Open the Pages URL in Chrome. Then tap **Install app** on the title screen, or u
 | Sakura Sunset | 11–15 | Orange sunset, cherry trees, falling petals | Pineapplord |
 | Frozen Pantry | 16–20 | Icy floor, ice crystals, snowfall | Mega Mayo |
 | Hot Sauce Volcano | 21–25 | Lava rivers, erupting volcano, embers | Melonarch |
+| Wasabi Canyon | 26–30 | Sandstone mesas, rope bridges over a canyon, drifting dust | Cabbage Khan |
+| Night Market | 31–35 | Food stalls, paper lanterns, canals | Durian Dread (final boss) |
 
 ### Monsters
 
-Tomatoad (2 HP), Carrotaur (2), Picklegeist (3, zig-zags), Onionoid (2, hops), Shroomling (2, hops fast), Lemonster (2, sprints), Chilifiend (2, sprints), Cornhusker (3), Garlic Ghoul (3, zig-zags), Egg Brute (4), Mustard Menace (4), Ketchupocalypse (4), Mayo Golem (6). The bosses are Gourdzilla (12), Broccolossus (10), Pineapplord (16), Mega Mayo (18) and Melonarch (20).
+Tomatoad (2 HP), Carrotaur (2), Picklegeist (3, zig-zags), Onionoid (2, hops), Shroomling (2, hops fast), Lemonster (2, sprints), Chilifiend (2, sprints), Cornhusker (3), Garlic Ghoul (3, zig-zags), Egg Brute (4), Mustard Menace (4), Ketchupocalypse (4), Mayo Golem (6). Grapeling (1, tiny, hops in swarms), Wasabeast (2, sprints), Bananarchist (3, zig-zags), Spud Knight (4, wooden shield), Radish Ronin (3, steel shield) and Soy Sentry (5, steel shield). The bosses are Gourdzilla (12), Broccolossus (10), Pineapplord (16), Mega Mayo (18), Melonarch (20), Cabbage Khan (22, steel shield) and Durian Dread (28). Any monster can be given a shield in a level with `shield: 'wood'` or `shield: 'steel'`.
 
 ### Obstacles
 
@@ -101,6 +111,8 @@ Tomatoad (2 HP), Carrotaur (2), Picklegeist (3, zig-zags), Onionoid (2, hops), S
 | Stone (pillars, walls) | Blades clink off and drop. |
 
 Walls are about chest height, so heads poke over the top. Lob a star over a wall for a headshot.
+
+Chasms (`chasm(z, [[x, width], ...])` in `js/levels.js`) take the look of their world: a dark void, a stream, icy water, a canal or lava.
 
 ### Weapons (unlocked by clearing levels)
 

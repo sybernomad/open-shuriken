@@ -109,6 +109,7 @@ export class FX {
   }
 
   splat(pos, color, size = 0.5) {
+    if (this.isPit?.(pos.x, pos.z)) return;
     const i = this.sNext;
     this.sNext = (this.sNext + 1) % MAX_SPLATS;
     _p.set(pos.x, 0.015 + (i % 7) * 0.001, pos.z);
@@ -160,8 +161,12 @@ export class FX {
       p.vel.y -= p.grav * dt;
       p.pos.addScaledVector(p.vel, dt);
       if (p.pos.y <= 0.02) {
-        if (p.splat && Math.random() < 0.5) this.splat(p.pos, p.color, 0.08 + p.size * 1.5);
-        p.alive = false;
+        // over a chasm the drops keep falling to the bottom
+        const pit = this.isPit?.(p.pos.x, p.pos.z);
+        if (!pit || p.pos.y < -3.2) {
+          if (!pit && p.splat && Math.random() < 0.5) this.splat(p.pos, p.color, 0.08 + p.size * 1.5);
+          p.alive = false;
+        }
       }
       if (p.t >= p.life) p.alive = false;
       const k = p.alive ? p.size * (1 - 0.5 * (p.t / p.life)) : 0;
@@ -199,9 +204,14 @@ export class FX {
       const pts = b.trail.map((p) => this.world.toScreen(p));
       for (let i = 1; i < pts.length; i++) {
         const k = i / pts.length;
-        ctx.strokeStyle = b.cutting ? `rgba(255,255,255,${0.5 * k})` : `rgba(160,160,160,${0.3 * k})`;
-        ctx.lineWidth = 2 + 8 * k;
-        ctx.beginPath(); ctx.moveTo(pts[i - 1].x, pts[i - 1].y); ctx.lineTo(pts[i].x, pts[i].y); ctx.stroke();
+        // glowing blue streak: wide soft outer glow, bright core
+        ctx.beginPath(); ctx.moveTo(pts[i - 1].x, pts[i - 1].y); ctx.lineTo(pts[i].x, pts[i].y);
+        if (b.cutting) {
+          ctx.strokeStyle = `rgba(40,140,255,${0.28 * k})`; ctx.lineWidth = 6 + 14 * k; ctx.stroke();
+          ctx.strokeStyle = `rgba(190,230,255,${0.75 * k})`; ctx.lineWidth = 1.5 + 4 * k; ctx.stroke();
+        } else {
+          ctx.strokeStyle = `rgba(110,170,230,${0.3 * k})`; ctx.lineWidth = 2 + 6 * k; ctx.stroke();
+        }
       }
     }
 

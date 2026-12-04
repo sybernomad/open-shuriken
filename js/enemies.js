@@ -192,6 +192,86 @@ export const ENEMY_TYPES = {
       A.ball(0.3, 'accent', [-0.22, 1.02, 0.25]),
     ],
   },
+  potato: {
+    name: 'Spud Knight', hp: 4, speed: 1.25, points: 260, scale: 1.1, shield: 'wood',
+    skin: '#b08850', flesh: '#f3e3b5', juice: '#e8d39a', limb: '#6b4a2b', accent: '#8a8f99',
+    torso: () => deform(new THREE.IcosahedronGeometry(0.55, 1), (v) => { v.y *= 1.35; jitter(0.12)(v); }),
+    torsoH: 1.5, eyes: 2, eyeY: 0.25, faceZ: 0.5,
+    accents: (A) => [A.cone(0.34, 0.4, 6, 'accent', [0, 0.82, 0]), A.cone(0.05, 0.3, 4, 'accent', [0, 1.1, 0])],
+  },
+  radish: {
+    name: 'Radish Ronin', hp: 3, speed: 1.9, points: 240, scale: 1, shield: 'steel',
+    skin: '#e5446d', flesh: '#fff5f7', juice: '#ffd0dc', limb: '#3f8f3a',
+    torso: () => deform(new THREE.SphereGeometry(0.55, 10, 8), (v) => {
+      if (v.y < 0) { const k = 1 + v.y * 0.75; v.x *= k; v.z *= k; v.y *= 1.25; }
+    }),
+    torsoH: 1.25, eyes: 2, eyeY: 0.12, faceZ: 0.5,
+    accents: (A) => [
+      A.cone(0.12, 0.7, 4, 'limb', [0, 0.85, 0]), A.cone(0.11, 0.6, 4, 'limb', [0.15, 0.8, 0], [0, 0, -0.5]),
+      A.cone(0.11, 0.6, 4, 'limb', [-0.15, 0.8, 0], [0, 0, 0.5]),
+    ],
+  },
+  banana: {
+    name: 'Bananarchist', hp: 3, speed: 2.5, points: 230, scale: 1, motion: 'zigzag',
+    skin: '#ffd23f', flesh: '#fff6d5', juice: '#fff1a8', limb: '#6b5a1a',
+    torso: () => deform(new THREE.CapsuleGeometry(0.3, 1.2, 3, 8), (v) => { v.x += v.y * v.y * 0.3; }),
+    torsoH: 1.8, eyes: 2, eyeY: 0.3, faceZ: 0.3,
+    accents: (A) => [A.cyl(0.06, 0.28, 'limb', [0.3, 1.0, 0], [0, 0, -0.5])],
+  },
+  grape: {
+    name: 'Grapeling', hp: 1, speed: 2.6, points: 80, scale: 0.7, motion: 'hop',
+    skin: '#7b2cbf', flesh: '#c8b6ff', juice: '#9d4edd', limb: '#3c6e2a',
+    torso: () => deform(new THREE.IcosahedronGeometry(0.45, 1), jitter(0.06)),
+    torsoH: 0.9, eyes: 2, eyeY: 0.05, faceZ: 0.42,
+    accents: (A) => [A.cyl(0.04, 0.25, 'limb', [0, 0.55, 0]), A.cone(0.16, 0.08, 5, 'limb', [0.12, 0.6, 0], [0, 0, -1])],
+  },
+  soy: {
+    name: 'Soy Sentry', hp: 5, speed: 1.05, points: 380, scale: 1.15, shield: 'steel', armW: 0.55,
+    skin: '#3b1f14', flesh: '#7a4a2a', juice: '#4a2414', limb: '#c1121f', accent: '#c1121f',
+    torso: () => new THREE.CylinderGeometry(0.42, 0.48, 1.2, 8, 2),
+    torsoH: 1.2, eyes: 2, eyeY: 0.15, faceZ: 0.48,
+    accents: (A) => [A.cyl(0.18, 0.35, 'body', [0, 0.77, 0]), A.cyl(0.21, 0.16, 'accent', [0, 1.0, 0])],
+  },
+  wasabi: {
+    name: 'Wasabeast', hp: 2, speed: 3.5, points: 200, scale: 0.9, motion: 'run',
+    skin: '#8bc34a', flesh: '#dcedc8', juice: '#9ccc65', limb: '#558b2f',
+    torso: () => deform(new THREE.IcosahedronGeometry(0.5, 1), (v) => { v.y *= 0.9; jitter(0.2)(v); }),
+    torsoH: 1.0, eyes: 2, eyeY: 0.1, faceZ: 0.46,
+    accents: (A) => [A.cone(0.1, 0.3, 4, 'limb', [0.2, 0.48, 0], [0, 0, -0.5]), A.cone(0.1, 0.3, 4, 'limb', [-0.2, 0.48, 0], [0, 0, 0.5])],
+  },
+  cabbage: {
+    name: 'Cabbage Khan', hp: 22, speed: 0.7, points: 4000, scale: 1.9, boss: true, shield: 'steel', armW: 0.8,
+    skin: '#9bd36b', flesh: '#eaf7d8', juice: '#b9e28c', limb: '#4f7d2e', accent: '#5f9e3a',
+    torso: () => deform(new THREE.SphereGeometry(0.75, 12, 9), (v) => { v.y *= 0.9; jitter(0.06)(v); }),
+    torsoH: 1.35, eyes: 3, eyeY: 0.05, faceZ: 0.72,
+    accents: (A) => {
+      const out = [A.dome(0.45, 'accent', [0, 0.5, 0])];
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * TAU;
+        out.push(A.cone(0.22, 0.5, 4, 'accent', [Math.cos(a) * 0.4, 0.62, Math.sin(a) * 0.4], [Math.sin(a) * 0.6, 0, -Math.cos(a) * 0.6]));
+      }
+      return out;
+    },
+  },
+  durian: {
+    name: 'Durian Dread', hp: 28, speed: 0.65, points: 6000, scale: 2.1, boss: true, armW: 0.85,
+    skin: '#9a9a3a', flesh: '#fff1a8', juice: '#f6e27a', limb: '#5a4a1a', accent: '#6f6a24',
+    torso: () => deform(new THREE.IcosahedronGeometry(0.75, 1), (v) => { v.y *= 1.15; }),
+    torsoH: 1.7, eyes: 3, eyeY: 0.12, faceZ: 0.7,
+    accents: (A) => {
+      // spikes all over (only the ones above the eyes count as head shots)
+      const out = [];
+      for (let i = 0; i < 16; i++) {
+        const y = -0.7 + (i % 4) * 0.45, a = i * 2.4;
+        const r = Math.sqrt(Math.max(0.05, 0.6 - y * y * 0.4)) * 0.95;
+        const nx = Math.cos(a), nz = Math.sin(a);
+        if (nz > 0.6 && y > -0.2 && y < 0.5) continue; // keep the face clear
+        out.push(A.cone(0.1, 0.32, 4, 'accent', [nx * r, y, nz * r], [nz * 1.3, 0, -nx * 1.3]));
+      }
+      out.push(A.cone(0.12, 0.4, 4, 'accent', [0, 0.95, 0]));
+      return out;
+    },
+  },
   pineapple: {
     name: 'Pineapplord', hp: 16, speed: 0.75, points: 3000, scale: 1.75, boss: true, armW: 0.75,
     skin: '#d9952b', flesh: '#ffe680', juice: '#ffd23f', limb: '#5a3a10', accent: '#3f8f3a',
@@ -216,6 +296,10 @@ const EYE = mat('#ffffff', { roughness: 0.2 });
 const PUPIL = mat('#111111', { roughness: 0.3 });
 const MOUTH = mat('#2a0a0a');
 const TOOTH = mat('#fffbea');
+const SHIELD = {
+  wood: { hp: 2, mat: [mat('#6a3418', { roughness: 0.9 }), mat('#c8955a')], trim: [mat('#e0b84a', { metalness: 0.4, roughness: 0.4 }), mat('#c8955a')] },
+  steel: { hp: 3, mat: [mat('#c0c8d4', { metalness: 0.5, roughness: 0.35 }), mat('#8a94a2')], trim: [mat('#ffd166', { metalness: 0.6, roughness: 0.3 }), mat('#8a94a2')] },
+};
 
 function kit(typeId) {
   if (cache.has(typeId)) return cache.get(typeId);
@@ -264,7 +348,9 @@ export class Enemy {
     this.flail = (0.8 + Math.random() * 0.5) * (this.boss ? 0.7 : 1);
     this.wobble = 0.8 + Math.random() * 0.5;
     this.armPhase = Math.random() * TAU;
-    this.steerMemo = new Map(); // obstacle -> which end to walk around
+    this.steerMemo = new Map(); // obstacle -> which end to walk around; chasm -> which bridge
+    this.knockV = new THREE.Vector3();
+    this.falling = false;
     this.stuckT = 0;
     this.bestZ = z;
 
@@ -356,6 +442,55 @@ export class Enemy {
       body.add(sh);
       this.arms.push({ pivot: sh, meshes: [arm], side });
     }
+
+    // shield held out front by the left arm; heads poke out over the top
+    const shieldKind = opts.shield === undefined ? t.shield : opts.shield;
+    this.shield = null;
+    if (shieldKind) {
+      const eyeY = torsoY + t.eyeY;
+      // covers everything below the eyes: only a head shot (or a lob over the top) gets past
+      const r = THREE.MathUtils.clamp((eyeY - 0.08 - LEG_H) / 2, 0.3, 0.55);
+      const S = SHIELD[shieldKind];
+      const disk = part(prepGeometry(new THREE.CylinderGeometry(r, r * 0.96, 0.1, shieldKind === 'steel' ? 8 : 10).rotateX(Math.PI / 2)), S.mat, 'shield');
+      const boss = part(prepGeometry(new THREE.ConeGeometry(r * 0.28, 0.14, 6).rotateX(Math.PI / 2)), S.trim, 'shield');
+      const sy = LEG_H + 0.04 + r, sz = t.faceZ + 0.2;
+      disk.position.set(-0.05, sy, sz);
+      disk.scale.x = 1.15;
+      boss.position.set(-0.05, sy, sz + 0.1);
+      body.add(disk, boss);
+      this.shield = { kind: shieldKind, hp: S.hp, parts: [disk, boss], r };
+      const arm = this.arms.find((a) => a.side === -1);
+      if (arm) arm.holds = true;
+    }
+  }
+
+  /**
+   * Did a blade that hit `point` (moving along `vel`) have to pass through the shield first?
+   * Thin shields wobble with the body, so the ray test alone can miss them.
+   * Returns the world point on the shield's face, or null.
+   */
+  shieldBlocks(point, vel) {
+    if (!this.shield) return null;
+    const disk = this.shield.parts[0];
+    disk.updateWorldMatrix(true, false);
+    const inv = disk.matrixWorld.clone().invert();
+    const p = point.clone().applyMatrix4(inv);           // disk space: face at z = +0.05
+    const d = vel.clone().transformDirection(inv);
+    if (p.z > 0.05 || d.z >= -1e-3) return null;        // hit in front of the shield, or not coming from the front
+    const t = (0.05 - p.z) / -d.z;
+    if (t > 2.5) return null;
+    const q = p.clone().addScaledVector(d, -t);
+    if (Math.hypot(q.x, q.y) > this.shield.r) return null;
+    return q.applyMatrix4(disk.matrixWorld);
+  }
+
+  /** Take the shield off the monster; returns its meshes. */
+  dropShield() {
+    const s = this.shield;
+    if (!s) return [];
+    this.shield = null;
+    for (const a of this.arms) a.holds = false;
+    return s.parts;
   }
 
   /** Every mesh that can be hit. */
@@ -371,13 +506,38 @@ export class Enemy {
     return v;
   }
 
-  update(dt, obstacles) {
+  /** Shove the monster (world units / s, horizontal). Heavier monsters move less. */
+  knock(v) {
+    this.knockV.addScaledVector(v, 1 / (this.scale * this.scale));
+  }
+
+  /** Over the edge: tumble down into the chasm (Game removes it at the bottom). */
+  fall() {
+    if (this.falling) return;
+    this.falling = true;
+    this.fallV = 1.5;
+    this.spinV = new THREE.Vector3((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 6);
+  }
+
+  update(dt, obstacles, chasms = []) {
     this.walkT += dt;
     this.flash = Math.max(0, this.flash - dt * 5);
     this.skinMat.emissive.setScalar(this.flash * 0.8);
     this.stagger = Math.max(0, this.stagger - dt);
 
     const pos = this.group.position;
+    if (this.falling) {
+      this.fallV -= 16 * dt;
+      pos.y += this.fallV * dt;
+      pos.addScaledVector(this.knockV, dt * 0.6);
+      this.group.rotation.x += this.spinV.x * dt;
+      this.group.rotation.y += this.spinV.y * dt;
+      this.group.rotation.z += this.spinV.z * dt;
+      for (const a of this.arms) { a.pivot.rotation.x = -2.6 + Math.sin(this.walkT * 30 + a.side) * 0.5; a.pivot.rotation.z = a.side * 1.4; }
+      for (const l of this.legs) l.pivot.rotation.x = Math.sin(this.walkT * 25 + l.side * 2) * 0.9;
+      return;
+    }
+
     // desired direction: toward the player, with motion flavor
     const dir = new THREE.Vector3(PLAYER_POS.x - pos.x, 0, PLAYER_POS.z - pos.z).normalize();
     let speed = this.speed;
@@ -393,6 +553,11 @@ export class Enemy {
       const push = o.steer(pos, rad, heading, this.steerMemo, PLAYER_POS);
       if (push) dir.add(push);
     }
+    for (const c of chasms) {
+      const push = c.steer(pos, rad, heading, this.steerMemo, PLAYER_POS);
+      if (push) dir.add(push);
+    }
+    if (dir.lengthSq() < 1e-6) dir.copy(heading);
     dir.normalize();
 
     let hopY = 0;
@@ -401,16 +566,25 @@ export class Enemy {
       hopY = k * 0.45;
       speed *= 0.6 + k * 0.8;
     }
-    if (this.stagger > 0) speed *= -0.6; // knocked back briefly
+    if (this.stagger > 0 || this.knockV.lengthSq() > 0.5) speed *= 0.12; // reeling from a hit / being shoved
     this.vel.copy(dir).multiplyScalar(speed);
+    const prevZ = pos.z;
     pos.addScaledVector(this.vel, dt);
+    // knockback from hits slides the monster, and can carry it off a bridge
+    const knocked = this.knockV.lengthSq() > 0.5;
+    pos.addScaledVector(this.knockV, dt);
+    this.knockV.multiplyScalar(Math.exp(-3 * dt));
     pos.x = Math.max(-ARENA_HALF_W + rad, Math.min(ARENA_HALF_W - rad, pos.x));
+    for (const c of chasms) {
+      if (c.falls(pos)) { this.fall(); break; }
+      if (!knocked) c.confine(pos, prevZ, rad);
+    }
 
     // stuck detection: no forward progress for a while -> try the other way around
     if (pos.z > this.bestZ + 0.25) { this.bestZ = pos.z; this.stuckT = 0; }
     else if (this.stagger <= 0 && (this.stuckT += dt) > 2) {
       this.stuckT = 0;
-      for (const [k, v] of this.steerMemo) this.steerMemo.set(k, -v);
+      for (const [k, v] of this.steerMemo) if (typeof v === 'number') this.steerMemo.set(k, -v);
     }
 
     // face movement direction (smoothly)
@@ -431,6 +605,10 @@ export class Enemy {
     const t = this.walkT, ap = this.armPhase;
     const panic = this.stagger > 0 ? 1 : 0;
     for (const a of this.arms) {
+      if (a.holds) {
+        a.pivot.rotation.set(-1.25 + s * 0.08, 0, a.side * 0.15);
+        continue;
+      }
       const o = a.side * 1.7 + ap;
       // big swings plus a faster, out-of-sync jitter so the arms never move in lockstep
       const swing = -s * 1.1 * a.side + Math.sin(t * f * 1.7 + o) * 0.45;
@@ -467,13 +645,14 @@ export class Enemy {
   zoneOf(mesh, point) {
     const k = mesh.userData.kind;
     if (k === 'leg' || k === 'arm') return 'limb';
-    if (k === 'accent') return 'head'; // stems, caps, crowns, florets sit on top
+    if (k === 'shield') return 'shield';
     const eye = this.pupils?.[0];
     if (!eye) return 'body';
     const ey = new THREE.Vector3();
     eye.getWorldPosition(ey);
     // the head is the eye line and everything above it; the mouth counts too
-    const below = (k === 'eye' || k === 'mouth') ? 0.3 : 0.12;
+    // stems, caps and crowns above the eyes count as the head (a husk at the waist doesn't)
+    const below = (k === 'eye' || k === 'mouth') ? 0.3 : k === 'accent' ? 0.2 : 0.12;
     return point.y >= ey.y - below * this.scale ? 'head' : 'body';
   }
 

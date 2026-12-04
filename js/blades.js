@@ -14,6 +14,30 @@ const Z = new THREE.Vector3(0, 0, 1);
 
 // ---------- meshes ----------
 const metal = (color) => new THREE.MeshStandardMaterial({ color, metalness: 0.85, roughness: 0.25, flatShading: true });
+/** Every blade glows electric blue: a bright emissive body plus a soft additive halo. */
+export const GLOW = '#3da5ff';
+const glowMetal = () => new THREE.MeshStandardMaterial({
+  color: '#bfe6ff', emissive: GLOW, emissiveIntensity: 1.6, metalness: 0.3, roughness: 0.3, flatShading: true,
+});
+let haloTex = null;
+function haloTexture() {
+  if (haloTex) return haloTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(160,215,255,0.95)');
+  grad.addColorStop(0.25, 'rgba(61,165,255,0.6)');
+  grad.addColorStop(0.6, 'rgba(30,110,255,0.18)');
+  grad.addColorStop(1, 'rgba(20,80,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  haloTex = new THREE.CanvasTexture(c);
+  return haloTex;
+}
+const haloMat = () => new THREE.SpriteMaterial({
+  map: haloTexture(), color: '#ffffff', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+});
 const geoCache = new Map();
 
 function starShape(points, rOut, rIn) {
@@ -58,10 +82,16 @@ export function makeBladeMesh(w) {
   const grp = new THREE.Group();
   const geoms = bladeGeometry(w);
   geoms.forEach((geom, i) => {
-    const m = new THREE.Mesh(geom, metal(w.id === 'kunai' && i > 0 ? '#3b2f2f' : w.color));
+    const m = new THREE.Mesh(geom, w.id === 'kunai' && i > 0 ? metal('#2b3445') : glowMetal());
     m.castShadow = true;
     grp.add(m);
   });
+  const halo = new THREE.Sprite(haloMat());
+  const r = w.id === 'kunai' ? 0.5 : w.size * 3.4;
+  halo.scale.set(r, r, 1);
+  if (w.id === 'kunai') halo.position.z = 0.25;
+  grp.add(halo);
+  grp.userData.halo = halo;
   return grp;
 }
 
@@ -145,11 +175,14 @@ const _dir = new THREE.Vector3();
  * along the blade's in-plane lateral axis and across the cut plane.
  */
 const _n = new THREE.Vector3();
-function sweep(a, b, lateral, width, objects, normal = null, thick = 0) {
+function sweep(a, b, lateral, width, objects, normal = null, thick = 0, back = 0) {
   _dir.subVectors(b, a);
-  const len = _dir.length();
+  let len = _dir.length();
   if (len < 1e-6 || !objects.length) return null;
   _dir.divideScalar(len);
+  // Start a little behind the blade: wobbling monsters can swing a thin part (a shield)
+  // onto the blade between steps, and a ray that starts inside a mesh would miss it.
+  if (back) { _back.copy(a).addScaledVector(_dir, -back); a = _back; len += back; }
   const offsets = [[0, 0], [width, 0], [-width, 0]];
   if (normal && thick) offsets.push([0, thick], [0, -thick]);
   let best = null;
@@ -185,6 +218,7 @@ function sweep(a, b, lateral, width, objects, normal = null, thick = 0) {
   return best;
 }
 const LOOKAHEAD = 1.0;
+const _back = new THREE.Vector3();
 
 /**
  * Advance a blade.
@@ -200,7 +234,7 @@ export function stepBlade(b, dt, world) {
     b.vel.y -= GRAVITY * dt;
     b.pos.addScaledVector(b.vel, dt);
     b.spin += dt * 10;
-    if (b.pos.y < 0) b.state = 'dead';
+    if (b.pos.y < (world.isPit?.(b.pos.x, b.pos.z) ? -5 : 0)) b.state = 'dead';
     b.mesh.position.copy(b.pos);
     return;
   }
@@ -264,15 +298,27 @@ export function stepBlade(b, dt, world) {
 
     // enemies
     if (b.cutting) {
-      const eh = sweep(b.pos, _b, lateral, w.size * 0.8, world.enemyMeshes(b), b.cutNormal(), 0.28);
+      const eh = sweep(b.pos, _b, lateral, w.size * 0.8, world.enemyMeshes(b), b.cutNormal(), 0.28, 0.2);
       if (eh) {
         const enemy = eh.object.userData.enemy;
         b.hits.add(enemy.id);
         const res = world.onEnemy(b, enemy, eh.center.clone(), eh.object);
+        if (res === 'bounce' || res === 'drop') {
+          // glanced off a shield
+          const n = eh.face ? eh.face.normal.clone().transformDirection(eh.object.matrixWorld) : b.vel.clone().normalize().negate();
+          if (n.dot(b.vel) > 0) n.negate();
+          b.vel.reflect(n).multiplyScalar(res === 'bounce' ? 0.6 : 0.2);
+          b.pos.copy(b.stickAt || eh.point).addScaledVector(n, 0.08);
+          b.stickAt = null;
+          if (res === 'drop') { b.state = 'fall'; break; }
+          continue; // ricochet and keep flying
+        }
         if (res === 'stick') {
           // embed in the exact part that was hit (or the limb it just severed)
-          b.pos.copy(eh.point);
-          b.mesh.position.copy(eh.point);
+          const at = b.stickAt || eh.point;
+          b.stickAt = null;
+          b.pos.copy(at);
+          b.mesh.position.copy(at);
           b.orient();
           b.state = 'stuck';
           b.stuckTo = b.attachDebris ? null : enemy;
@@ -308,7 +354,10 @@ export function stepBlade(b, dt, world) {
 
     b.pos.copy(_b);
 
-    if (b.pos.y <= 0.04 && b.state !== 'rolling' && b.state !== 'returning') {
+    const overPit = world.isPit?.(b.pos.x, b.pos.z);
+    if (overPit && b.state === 'rolling') { b.state = 'fall'; break; }
+    if (overPit && b.pos.y < -5) { b.state = 'dead'; break; }
+    if (!overPit && b.pos.y <= 0.04 && b.state !== 'rolling' && b.state !== 'returning') {
       if (w.rolls && b.state === 'fly') {
         b.state = 'rolling';
         const speed = Math.hypot(b.vel.x, b.vel.z);

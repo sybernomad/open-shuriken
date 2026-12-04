@@ -4,6 +4,7 @@ import { LEVELS, WORLD_NAMES } from './levels.js';
 import { THEMES } from './themes.js';
 import { WEAPONS, weaponById, drawWeapon } from './weapons.js';
 import { MAX_HEARTS } from './game.js';
+import { challengeProgress } from './challenges.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -131,8 +132,9 @@ export class UI {
         if (/BOSS/.test(L.name)) b.classList.add('boss');
         const unlocked = this.progress.isUnlocked(n);
         const stars = this.progress.starsFor(n);
-        b.innerHTML = unlocked ? `${n}<span class="s">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</span>` : '🔒';
-        b.title = L.name;
+        const gem = this.progress.hasGem(n) ? '<span class="gem on">◆</span>' : L.challenge ? '<span class="gem">◇</span>' : '';
+        b.innerHTML = unlocked ? `${n}<span class="s">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</span>${gem}` : '🔒';
+        b.title = L.challenge ? `${L.name}\nChallenge: ${L.challenge.text}` : L.name;
         if (!unlocked) b.classList.add('locked');
         else b.addEventListener('click', () => { this.audio.unlock(); this.audio.click(); this.start(i); });
         row.appendChild(b);
@@ -140,7 +142,8 @@ export class UI {
       sec.appendChild(row);
       grid.appendChild(sec);
     }
-    $('stars-total').textContent = `★ ${this.progress.totalStars} / ${LEVELS.length * 3}` + (this.progress.dev ? '  ·  DEV UNLOCK ON' : '');
+    const gems = LEVELS.filter((L) => L.challenge).length;
+    $('stars-total').textContent = `★ ${this.progress.totalStars} / ${LEVELS.length * 3}   ◆ ${this.progress.totalGems} / ${gems}` + (this.progress.dev ? '  ·  DEV UNLOCK ON' : '');
     $('arsenal').innerHTML = WEAPONS.map((w) => {
       const ok = this.progress.weaponUnlocked(w);
       return `<span class="w ${ok ? '' : 'locked'}">${ok ? w.name : `🔒 ${w.name} · clear ${w.unlock}`}</span>`;
@@ -158,7 +161,8 @@ export class UI {
     this.show(null);
     this.buildWeaponBar();
     this.updateHud();
-    this.flashHint(LEVELS[i].hint);
+    const L = LEVELS[i];
+    this.flashHint(L.challenge ? `${L.hint}\n◆ Challenge: ${L.challenge.text}` : L.hint);
   }
 
   pause() {
@@ -224,25 +228,28 @@ export class UI {
     [...hearts.children].forEach((el, i) => el.classList.toggle('lost', i >= g.hearts));
     const left = g.queue.length + g.enemies.filter((e) => e.alive).length;
     $('hud-left').textContent = `${left} left`;
+    const c = g.level.challenge;
+    $('hud-challenge').textContent = c && g.stats ? `◆ ${challengeProgress(c, g)}` : '';
     for (const b of $('weapon-bar').children) b.classList.toggle('active', b.dataset.id === g.weapon.id);
   }
 
   showResult(r) {
     const level = this.current + 1;
-    $('result-title').textContent = r.won ? (level === LEVELS.length ? 'Tyrant toppled!' : /BOSS/.test(this.game.level.name) ? 'Boss defeated!' : 'Level cleared!') : 'Level failed';
+    $('result-title').textContent = r.won ? (level === LEVELS.length ? 'The pantry is saved!' : /BOSS/.test(this.game.level.name) ? 'Boss defeated!' : 'Level cleared!') : 'Level failed';
     const starsEl = $('result-stars');
     starsEl.innerHTML = '<i></i><i></i><i></i>';
     starsEl.classList.toggle('hidden', !r.won);
     let unlocked = [];
     if (r.won) {
-      unlocked = this.progress.complete(level, r.stars, r.score);
+      unlocked = this.progress.complete(level, r.stars, r.score, r.challenge?.met);
       [...starsEl.children].forEach((s, i) => {
         if (i < r.stars) setTimeout(() => { s.classList.add('on'); this.audio.combo(i + 1); }, 350 + i * 300);
       });
       const best = this.progress.data.best[level];
       $('result-detail').textContent =
         `Score ${r.score.toLocaleString()}${r.bonus ? `  (+${r.bonus} heart bonus)` : ''}\n` +
-        `Hearts left: ${r.hearts} / ${MAX_HEARTS} · Blades thrown: ${r.thrown}\nBest: ${best.toLocaleString()}`;
+        `Hearts left: ${r.hearts} / ${MAX_HEARTS} · Blades thrown: ${r.thrown}\nBest: ${best.toLocaleString()}` +
+        (r.challenge ? `\n${r.challenge.met ? '◆ Challenge complete' : '◇ Challenge missed'}: ${r.challenge.text}` : '');
     } else {
       $('result-detail').textContent = `${r.reason}\nSliced ${r.kills} of ${r.total} · Score ${r.score.toLocaleString()}`;
     }

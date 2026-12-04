@@ -9,7 +9,9 @@ import { Debris } from './debris.js';
 import { FX } from './fx.js';
 import { LEVELS } from './levels.js';
 import { makeObstacle } from './obstacles.js';
+import { makeChasm, PIT_HALF_W, surfaceDepth } from './chasms.js';
 import { themeFor } from './themes.js';
+import { challengeMet } from './challenges.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const AIM_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.1); // y = 1.1 (torso height)
@@ -29,9 +31,12 @@ export class Game {
     this.audio = audio;
     this.fx = new FX(this.scene, this.world, overlay);
     this.debris = new Debris(this.scene, this.fx);
+    this.debris.isPit = (x, z) => this.isPit(x, z);
+    this.fx.isPit = (x, z) => this.isPit(x, z);
     this.enemies = [];
     this.blades = [];
     this.obstacles = [];
+    this.chasms = [];
     this.state = 'idle'; // idle | play | paused | won | lost
     this.aim = null;
     this.time = 0;
@@ -90,7 +95,8 @@ export class Game {
     const L = LEVELS[levelIndex];
     this.levelIndex = levelIndex;
     this.level = L;
-    this.world.applyTheme(themeFor(L.world || 0));
+    this.theme = themeFor(L.world || 0);
+    this.world.applyTheme(this.theme);
     this.weapon = weapon;
     this.hearts = MAX_HEARTS;
     this.score = 0;
@@ -102,7 +108,9 @@ export class Game {
     this.throwKills = new Map();
     this.endTimer = 0;
     this.lastThrow = -10;
+    this.stats = { headshots: 0, drops: 0, limbs: 0, shields: 0, maxCombo: 0, hitThrows: new Set(), weapons: new Set() };
     for (const o of L.obstacles || []) this.addObstacle(o);
+    this.world.setPits(this.chasms.map((c) => ({ x0: -PIT_HALF_W, x1: PIT_HALF_W, z0: c.z0, z1: c.z1 })));
     this.state = 'play';
     this.emit('hud');
   }
@@ -111,7 +119,8 @@ export class Game {
     for (const e of this.enemies) this.scene.remove(e.group);
     for (const b of this.blades) b.mesh.removeFromParent();
     for (const o of this.obstacles) this.scene.remove(o.mesh);
-    this.enemies = []; this.blades = []; this.obstacles = [];
+    for (const c of this.chasms) this.scene.remove(c.mesh);
+    this.enemies = []; this.blades = []; this.obstacles = []; this.chasms = [];
     this.debris.clear();
     this.fx.clear();
     this.aim = null;
@@ -119,12 +128,24 @@ export class Game {
   }
 
   addObstacle(spec) {
+    if (spec.shape === 'chasm') {
+      const c = makeChasm(spec, this.theme);
+      this.scene.add(c.mesh);
+      this.chasms.push(c);
+      return;
+    }
     const ob = makeObstacle(spec);
     this.scene.add(ob.mesh);
     this.obstacles.push(ob);
   }
 
   setWeapon(w) { this.weapon = w; this.emit('hud'); }
+
+  /** Is (x, z) over an open chasm? */
+  isPit(x, z) {
+    for (const c of this.chasms) if (c.isPit(x, z)) return true;
+    return false;
+  }
 
   // ---------- 2D swipe -> 3D aim ----------
   computeAim(g) {
@@ -211,10 +232,15 @@ export class Game {
     this.thrown++;
     const throwId = this.thrown;
     this.throwKills.set(throwId, 0);
+    this.stats.weapons.add(w.id);
+    // the swipe on the ground plane: sideways swipes shove monsters sideways
+    const camRight = new THREE.Vector3().setFromMatrixColumn(this.world.camera.matrixWorld, 0).setY(0).normalize();
+    const swipe = camRight.multiplyScalar(g.dir.x).add(new THREE.Vector3(0, 0, g.dir.y)).normalize();
     for (const yaw of w.spread || [0]) {
       const vel = launchVelocity(w, aim.target, yaw);
       const n = this.cutNormal(g.dir, vel);
       const b = new Blade(w, HAND_POS, vel, n, throwId, aim.target);
+      b.swipe = swipe;
       b.mesh.position.copy(HAND_POS);
       b.orient();
       this.scene.add(b.mesh);
@@ -260,9 +286,40 @@ export class Game {
     return 'stick';
   }
 
+  /** Shove direction for a hit: mostly along the swipe, a little along the flight. */
+  knockFrom(b, zone) {
+    const d = new THREE.Vector3(b.vel.x, 0, b.vel.z).normalize().multiplyScalar(0.45);
+    if (b.swipe) d.add(b.swipe);
+    d.y = 0;
+    d.normalize();
+    d.multiplyScalar(5.6 * (b.weapon.knock ?? 1) * (zone === 'head' ? 1.2 : 1));
+    d.z *= 0.35; // shoves are mostly sideways; straight-on hits only rock them back a little
+    return d;
+  }
+
+  /** The shield clatters off as debris, along with any blades stuck in it. */
+  breakShield(enemy, dir) {
+    for (const m of enemy.dropShield()) {
+      const v = dir.clone().multiplyScalar(2.5);
+      v.x += (Math.random() - 0.5) * 3; v.y += 3.5;
+      const d = this.debris.fromMesh(m, v, 9);
+      d.life += 1.5;
+      for (const child of [...m.children]) {
+        const blade = child.userData.blade;
+        if (blade) { d.mesh.attach(child); blade.stuckTo = null; }
+      }
+      m.removeFromParent();
+    }
+    this.stats.shields++;
+  }
+
   onEnemy(b, enemy, point, mesh) {
     const w = b.weapon;
     const zone = mesh ? enemy.zoneOf(mesh, point) : 'body';
+    this.stats.hitThrows.add(b.throwId);
+    if (zone === 'shield' && enemy.shield) return this.onShield(b, enemy, point, mesh);
+    const blocked = zone !== 'head' && enemy.shieldBlocks(point, b.vel);
+    if (blocked) return this.onShield(b, enemy, blocked, enemy.shield.parts[0]);
     const mult = zone === 'head' ? 2 : 1;
     const dmg = w.damage * mult;
     enemy.hp -= dmg;
@@ -272,14 +329,17 @@ export class Game {
     const dir = b.vel.clone().normalize();
     const juice = enemy.type.juice;
     const above = (k) => point.clone().setY(point.y + k);
-    if (zone === 'head') this.fx.text(above(1.5), 'HEADSHOT!', '#ffd166', 26);
+    if (zone === 'head') { this.fx.text(above(1.5), 'HEADSHOT!', '#ffd166', 26); this.stats.headshots++; }
 
     if (enemy.hp > 0) {
       if (zone === 'limb') {
         // a limb shot severs that limb; the blade rides along with it
         const isLeg = enemy.legs.some((l) => l.meshes.includes(mesh));
+        const holder = enemy.arms.some((a) => a.holds && a.meshes.includes(mesh));
         const limb = enemy.detachLimbByMesh(mesh);
         if (limb) {
+          this.stats.limbs++;
+          if (holder) { this.breakShield(enemy, dir); this.fx.text(above(1.4), 'SHIELD DROPPED!', '#c0c8d4', 20); }
           const v = enemy.vel.clone().multiplyScalar(0.5).addScaledVector(dir, 4);
           v.y += 3;
           for (const m of limb) {
@@ -297,6 +357,7 @@ export class Game {
         }
       }
       enemy.stagger = zone === 'head' ? 0.55 : 0.3;
+      enemy.knock(this.knockFrom(b, zone));
       this.fx.juice(point, juice, zone === 'head' ? 26 : 16, dir, 5);
       this.fx.slash(point, dir, b.cutNormal(), 1.2);
       this.fx.text(above(0.8), `-${dmg}`, zone === 'head' ? '#ffd166' : '#ffd6a5', 22);
@@ -317,6 +378,55 @@ export class Game {
     b.vel.multiplyScalar(0.92);
     if (b.pierce <= 0) b.state = 'spent';
     return 'pass';
+  }
+
+  /** A blade hits a shield: blocked, chipped or broken. */
+  onShield(b, enemy, point, mesh) {
+    const w = b.weapon;
+    const sh = enemy.shield;
+    const dir = b.vel.clone().normalize();
+    const above = (k) => point.clone().setY(point.y + k);
+    const crush = w.id === 'kunai' || w.heavy; // armor-piercing and heavy blades go straight through
+    b.attachTo = mesh; b.attachDebris = false; b.stickAt = point.clone();
+    sh.hp -= crush ? sh.hp : 1;
+    enemy.flash = 0.4;
+    enemy.stagger = 0.2;
+    enemy.knock(this.knockFrom(b, 'body').multiplyScalar(0.7));
+    if (sh.kind === 'steel') { this.audio.clang(); this.fx.sparks(point, dir.clone().negate(), 14); }
+    else { this.audio.thunk(); this.fx.chips(point, '#a0703c', 10); }
+    if (sh.hp <= 0) {
+      this.breakShield(enemy, dir);
+      this.fx.text(above(1.2), 'SHIELD BROKEN!', '#ffd166', 24);
+      this.world.addShake(0.4);
+      this.score += 50;
+      this.emit('hud');
+      if (crush || w.passes) { b.pierce--; if (b.pierce <= 0) b.state = 'spent'; return 'pass'; }
+      return 'drop';
+    }
+    this.fx.text(above(1.2), 'BLOCKED!', '#c0c8d4', 20);
+    if (w.passes) return 'bounce';
+    return sh.kind === 'steel' ? 'bounce' : 'stick';
+  }
+
+  /** Knocked off a bridge: the monster falls into the chasm. */
+  dropped(e) {
+    e.alive = false;
+    for (const b of this.blades) if (b.stuckTo === e) { b.state = 'dead'; b.stuckTo = null; }
+    this.scene.remove(e.group);
+    const P = this.theme.pit;
+    const surf = new THREE.Vector3(e.group.position.x, -surfaceDepth(this.theme) + 0.1, e.group.position.z);
+    this.fx.juice(surf, P.liquid, 30, new THREE.Vector3(0, 1, 0), 6);
+    const pts = Math.round(e.type.points * 1.5);
+    this.score += pts;
+    this.kills++;
+    this.stats.drops++;
+    const rim = surf.clone().setY(1.2);
+    this.fx.text(rim, P.word || 'SPLASH!', '#9be7ff', 30);
+    this.fx.text(rim.clone().setY(0.4), `+${pts}`, '#fff', 26);
+    this.audio.splat();
+    this.audio.combo(2);
+    this.world.addShake(e.boss ? 1.2 : 0.3);
+    this.emit('hud');
   }
 
   /** Slice an enemy apart along `plane`. */
@@ -372,6 +482,7 @@ export class Game {
       this.kills++;
       const n = (this.throwKills.get(throwId) || 0) + 1;
       this.throwKills.set(throwId, n);
+      this.stats.maxCombo = Math.max(this.stats.maxCombo, n);
       const pts = Math.round(enemy.type.points * n * (headshot ? 1.5 : 1));
       this.score += pts;
       this.fx.text(point.clone().setY(point.y + 0.8), `+${pts}`, '#fff', 30);
@@ -421,7 +532,8 @@ export class Game {
 
     for (const e of this.enemies) {
       if (!e.alive) continue;
-      e.update(dt, this.obstacles);
+      e.update(dt, this.obstacles, this.chasms);
+      if (e.falling) { if (e.group.position.y < -surfaceDepth(this.theme) - 0.8) this.dropped(e); continue; }
       if (e.group.position.z > DANGER_Z && this.state === 'play') this.breach(e);
     }
     this.enemies = this.enemies.filter((e) => e.alive);
@@ -440,6 +552,7 @@ export class Game {
       onGround: (b, r) => this.onGround(b, r),
       catchAt: HAND_POS,
       enemies: this.enemies,
+      isPit: (x, z) => this.isPit(x, z),
     };
     for (const b of this.blades) {
       stepBlade(b, dt, world);
@@ -458,7 +571,7 @@ export class Game {
 
   spawn(s) {
     const e = new Enemy(s.type, s.x, SPAWN_Z - Math.random() * 1.5, {
-      motion: s.motion, hp: s.hp, speed: s.speed, scale: s.scale, boss: s.boss,
+      motion: s.motion, hp: s.hp, speed: s.speed, scale: s.scale, boss: s.boss, shield: s.shield,
     });
     this.scene.add(e.group);
     this.enemies.push(e);
@@ -492,13 +605,14 @@ export class Game {
     this.aim = null;
     this.fx.setTrail([]);
     let stars = 0, bonus = 0;
+    const challenge = this.level.challenge ? { text: this.level.challenge.text, met: won && challengeMet(this.level.challenge, this) } : null;
     if (won) {
       stars = this.hearts;
       bonus = this.hearts * 500;
       this.score += bonus;
       this.audio.win();
     }
-    this.emit('end', { won, stars, score: this.score, bonus, reason, thrown: this.thrown, kills: this.kills, total: this.total, hearts: this.hearts });
+    this.emit('end', { won, stars, score: this.score, bonus, reason, challenge, thrown: this.thrown, kills: this.kills, total: this.total, hearts: this.hearts });
   }
 
   updateNinja(dt) {

@@ -59,14 +59,12 @@ export class World {
 
   buildArena() {
     const s = this.scene;
-    this.floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(80, 90),
-      new THREE.MeshStandardMaterial({ color: '#463c57', roughness: 0.95 }),
-    );
-    this.floor.rotation.x = -Math.PI / 2;
-    this.floor.position.z = -14;
-    this.floor.receiveShadow = true;
+    // the floor is built from tiles so chasms can leave real holes in it
+    this.floorMat = new THREE.MeshStandardMaterial({ color: '#463c57', roughness: 0.95 });
+    this.floor = new THREE.Group();
     s.add(this.floor);
+    this.pits = [];
+    this.buildFloor();
 
     const line = new THREE.Mesh(
       new THREE.PlaneGeometry(ARENA_HALF_W * 2.4, 0.25),
@@ -85,11 +83,8 @@ export class World {
     const s = this.scene;
     s.background = new THREE.Color(t.bg);
     s.fog = new THREE.Fog(t.bg, t.fog[0], t.fog[1]);
-    this.floor.material.color.set(t.floor);
-    if (this.grid) { s.remove(this.grid); this.grid.geometry.dispose(); this.grid.material.dispose(); }
-    this.grid = new THREE.GridHelper(80, 54, t.grid[0], t.grid[1]);
-    this.grid.position.set(0, 0.012, -14);
-    s.add(this.grid);
+    this.floorMat.color.set(t.floor);
+    this.buildGrid();
     this.hemi.color.set(t.hemi[0]); this.hemi.groundColor.set(t.hemi[1]); this.hemi.intensity = t.hemi[2];
     this.sun.color.set(t.sun[0]); this.sun.intensity = t.sun[1];
     this.rim.color.set(t.rim[0]); this.rim.intensity = t.rim[1];
@@ -103,7 +98,87 @@ export class World {
     if (this.ambient) { s.remove(this.ambient.points); this.ambient.points.geometry.dispose(); }
     this.ambient = buildAmbient(t);
     s.add(this.ambient.points);
+    this.hidePropsOverPits();
     this.setShadows(this.shadows ?? true);
+  }
+
+  /** Cut holes for chasms: pits = [{ x0, x1, z0, z1 }]. */
+  setPits(pits) {
+    const key = JSON.stringify(pits);
+    if (key === this.pitKey) return;
+    this.pitKey = key;
+    this.pits = pits;
+    this.buildFloor();
+    this.buildGrid();
+    this.hidePropsOverPits();
+  }
+
+  /** Floor = full-width strips between pits, plus side pieces beside each pit. */
+  buildFloor() {
+    for (const m of [...this.floor.children]) { m.geometry.dispose(); this.floor.remove(m); }
+    const X0 = -40, X1 = 40, Z0 = -59, Z1 = 31;
+    const tile = (x0, x1, z0, z1) => {
+      if (x1 - x0 < 1e-3 || z1 - z0 < 1e-3) return;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), this.floorMat);
+      m.rotation.x = -Math.PI / 2;
+      m.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2);
+      m.receiveShadow = true;
+      this.floor.add(m);
+    };
+    const pits = [...this.pits].sort((a, b) => a.z0 - b.z0);
+    let z = Z0;
+    for (const p of pits) {
+      tile(X0, X1, z, p.z0);
+      tile(X0, p.x0, p.z0, p.z1);
+      tile(p.x1, X1, p.z0, p.z1);
+      z = p.z1;
+    }
+    tile(X0, X1, z, Z1);
+  }
+
+  /** Floor grid lines, skipping over any pits. */
+  buildGrid() {
+    const t = this.theme;
+    if (!t) return;
+    if (this.grid) { this.scene.remove(this.grid); this.grid.geometry.dispose(); this.grid.material.dispose(); }
+    const pts = [], cols = [];
+    const c0 = new THREE.Color(t.grid[0]), c1 = new THREE.Color(t.grid[1]);
+    const seg = (x0, z0, x1, z1, c) => { pts.push(x0, 0.012, z0, x1, 0.012, z1); cols.push(c.r, c.g, c.b, c.r, c.g, c.b); };
+    // split a line along one axis around the pits it crosses
+    const cut = (from, to, holes) => {
+      let parts = [[from, to]];
+      for (const [h0, h1] of holes) {
+        parts = parts.flatMap(([a, b]) => (h1 <= a || h0 >= b ? [[a, b]] : [[a, h0], [h1, b]].filter(([u, v]) => v - u > 1e-3)));
+      }
+      return parts;
+    };
+    const step = 80 / 54;
+    for (let i = 0; i <= 54; i++) {
+      const v = -40 + i * step;
+      const c = Math.abs(v) < 1e-6 ? c0 : c1;
+      // line of constant x, running along z
+      const zHoles = this.pits.filter((p) => v > p.x0 && v < p.x1).map((p) => [p.z0, p.z1]);
+      for (const [a, b] of cut(-54, 26, zHoles)) seg(v, a, v, b, c);
+      // line of constant z, running along x
+      const z = -14 + v;
+      const xHoles = this.pits.filter((p) => z > p.z0 && z < p.z1).map((p) => [p.x0, p.x1]);
+      for (const [a, b] of cut(-40, 40, xHoles)) seg(a, z, b, z, c);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+    this.grid = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true }));
+    this.scene.add(this.grid);
+  }
+
+  /** Scenery that would stand over a hole is hidden for this level. */
+  hidePropsOverPits() {
+    if (!this.props) return;
+    const v = new THREE.Vector3();
+    for (const o of this.props.children) {
+      o.getWorldPosition(v);
+      o.visible = !this.pits.some((p) => v.x > p.x0 - 0.8 && v.x < p.x1 + 0.8 && v.z > p.z0 - 0.8 && v.z < p.z1 + 0.8 && v.y < 3);
+    }
   }
 
   setShadows(on) {
