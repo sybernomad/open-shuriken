@@ -6,6 +6,8 @@ import { World, PLAYER_POS, HAND_POS, DANGER_Z, SPAWN_Z } from './world.js';
 import { Enemy } from './enemies.js';
 import { Blade, launchVelocity, stepBlade } from './blades.js';
 import { Debris } from './debris.js';
+import { prepGeometry } from './slicer.js';
+import { Projectile } from './projectiles.js';
 import { FX } from './fx.js';
 import { LEVELS } from './levels.js';
 import { makeObstacle } from './obstacles.js';
@@ -16,6 +18,14 @@ import { challengeMet } from './challenges.js';
 const UP = new THREE.Vector3(0, 1, 0);
 const AIM_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.1); // y = 1.1 (torso height)
 export const MAX_HEARTS = 3;
+
+/** Distance from screen point p to segment ab. */
+function segDist(p, a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const L = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L));
+  return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+}
 
 /** Is this object still attached (through its parents) to a scene? */
 function inScene(o) {
@@ -37,6 +47,7 @@ export class Game {
     this.blades = [];
     this.obstacles = [];
     this.chasms = [];
+    this.projectiles = [];
     this.state = 'idle'; // idle | play | paused | won | lost
     this.aim = null;
     this.time = 0;
@@ -97,6 +108,8 @@ export class Game {
     this.level = L;
     this.theme = themeFor(L.world || 0);
     this.world.applyTheme(this.theme);
+    // weather: the level's own, or its world's (level.weather: null forces clear skies)
+    this.world.setWeather(L.weather === undefined ? this.theme.weather ?? null : L.weather, () => this.audio.thunder());
     this.weapon = weapon;
     this.hearts = MAX_HEARTS;
     this.score = 0;
@@ -108,7 +121,7 @@ export class Game {
     this.throwKills = new Map();
     this.endTimer = 0;
     this.lastThrow = -10;
-    this.stats = { headshots: 0, drops: 0, limbs: 0, shields: 0, maxCombo: 0, hitThrows: new Set(), weapons: new Set() };
+    this.stats = { headshots: 0, drops: 0, limbs: 0, shields: 0, broken: 0, weak: 0, deflects: 0, maxCombo: 0, hitThrows: new Set(), weapons: new Set() };
     for (const o of L.obstacles || []) this.addObstacle(o);
     this.world.setPits(this.chasms.map((c) => ({ x0: -PIT_HALF_W, x1: PIT_HALF_W, z0: c.z0, z1: c.z1 })));
     this.state = 'play';
@@ -120,7 +133,8 @@ export class Game {
     for (const b of this.blades) b.mesh.removeFromParent();
     for (const o of this.obstacles) this.scene.remove(o.mesh);
     for (const c of this.chasms) this.scene.remove(c.mesh);
-    this.enemies = []; this.blades = []; this.obstacles = []; this.chasms = [];
+    for (const p of this.projectiles) this.scene.remove(p.mesh);
+    this.enemies = []; this.blades = []; this.obstacles = []; this.chasms = []; this.projectiles = [];
     this.debris.clear();
     this.fx.clear();
     this.aim = null;
@@ -140,6 +154,13 @@ export class Game {
   }
 
   setWeapon(w) { this.weapon = w; this.emit('hud'); }
+
+  /** Everything solid a blade can hit besides monsters: obstacles and bridge decks. */
+  structureMeshes() {
+    const out = this.obstacles.map((o) => o.mesh);
+    for (const c of this.chasms) out.push(...c.hitMeshes);
+    return out;
+  }
 
   /** Is (x, z) over an open chasm? */
   isPit(x, z) {
@@ -190,6 +211,13 @@ export class Game {
       }
     } else {
       this.ray.setFromCamera(this.world.ndc(g.end.x, g.end.y), cam);
+      // no monster under the swipe: aim at a crate, wall or bridge if there is one
+      const solid = this.ray.intersectObjects(this.structureMeshes(), false)[0];
+      if (solid) {
+        target = solid.point.clone();
+        if (solid.object.userData.obstacle.kind === 'bridge') target.y = 0.05;
+        return { target, enemy: null, screen: this.world.toScreen(target), angle: Math.atan2(g.dir.y, g.dir.x), lock: false, dir: g.dir };
+      }
       target = new THREE.Vector3();
       if (!this.ray.ray.intersectPlane(AIM_PLANE, target) || target.z > HAND_POS.z - 1) {
         target = this.ray.ray.at(40, new THREE.Vector3());
@@ -228,6 +256,7 @@ export class Game {
     const w = this.weapon;
     if (this.time - this.lastThrow < w.cooldown) return;
     this.lastThrow = this.time;
+    this.swipeProjectiles(g.path);
     const aim = this.computeAim(g);
     this.thrown++;
     const throwId = this.thrown;
@@ -254,36 +283,107 @@ export class Game {
   }
 
   // ---------- collision rules ----------
+  /** Damage a blade does to obstacles and bridges. */
+  structureDamage(w) { return w.heavy ? 3 : w.damage ?? 1; }
+
   onObstacle(b, hit) {
     const o = hit.object.userData.obstacle;
     const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+    if (o.kind === 'bridge') return this.onBridge(b, o, hit);
+    const dmg = this.structureDamage(b.weapon);
+    // heavy blades smash straight through wood
+    if (o.damage(o.kind === 'wood' && b.weapon.heavy ? Infinity : dmg)) {
+      this.breakObstacle(o);
+      return b.cutting ? 'pass' : 'drop';
+    }
     if (o.kind === 'steel') {
       this.audio.clang();
       this.fx.sparks(hit.point, n, 14);
       return 'bounce';
     }
-    if (o.kind === 'wood' && b.weapon.heavy && b.cutting) {
-      o.broken = true;
-      this.scene.remove(o.mesh);
-      this.obstacles.splice(this.obstacles.indexOf(o), 1);
-      // anything stuck in it falls out
-      for (const x of this.blades) {
-        if (x.stuckObstacle === o && x.state === 'stuck') { x.state = 'fall'; x.vel.set(0, 1, 0); }
-      }
-      this.audio.smash();
-      this.fx.chips(o.mesh.position, '#a0703c', 40);
-      this.world.addShake(0.8);
-      return 'pass';
-    }
     if (o.kind === 'stone') {
       this.audio.thunk();
       this.fx.sparks(hit.point, n, 6);
-      this.fx.chips(hit.point, '#8d8a94', 5);
+      this.fx.chips(hit.point, o.chip, 7);
       return 'drop';
     }
     this.audio.thunk();
-    this.fx.chips(hit.point, '#a0703c', 8);
+    this.fx.chips(hit.point, o.chip, 8);
     return 'stick';
+  }
+
+  /** Break a box-ish shape at world `center` into tumbling chunks of `material`. */
+  shatter(center, size, material, n = 9, upward = 3) {
+    const mats = [material, material];
+    for (let i = 0; i < n; i++) {
+      const s = 0.18 + Math.random() * 0.3;
+      const g = prepGeometry(new THREE.BoxGeometry(s, s * (0.5 + Math.random()), s * (0.6 + Math.random() * 0.6)));
+      g.rotateY(Math.random() * 3);
+      g.translate(
+        center.x + (Math.random() - 0.5) * size.x,
+        center.y + (Math.random() - 0.5) * size.y,
+        center.z + (Math.random() - 0.5) * size.z,
+      );
+      const v = new THREE.Vector3((Math.random() - 0.5) * 5, upward + Math.random() * 3, (Math.random() - 0.5) * 5);
+      const d = this.debris.spawn(g, mats, null, v, 8);
+      d.life = 2 + Math.random();
+    }
+  }
+
+  /** An obstacle has taken its last hit. */
+  breakObstacle(o) {
+    o.broken = true;
+    this.scene.remove(o.mesh);
+    this.obstacles.splice(this.obstacles.indexOf(o), 1);
+    for (const x of this.blades) {
+      if (x.stuckObstacle === o && x.state === 'stuck') { x.state = 'fall'; x.vel.set(0, 1, 0); }
+    }
+    const { hw, hd, h } = o.size;
+    const c = o.mesh.position;
+    this.shatter(c, new THREE.Vector3(hw * 2, h, hd * 2), o.mesh.material, Math.min(16, 6 + Math.round(hw * 3)));
+    this.fx.chips(c, o.chip, 40);
+    this.fx.text(c.clone().setY(o.height + 0.6), o.kind === 'stone' ? 'CRUMBLED!' : o.kind === 'steel' ? 'WRECKED!' : 'SMASHED!', '#ffd166', 24);
+    this.audio.smash();
+    this.world.addShake(0.8);
+    this.score += 50;
+    this.stats.broken++;
+    this.emit('hud');
+  }
+
+  /** A blade lands on a bridge. Enough hits bring it down, with anything on it. */
+  onBridge(b, o, hit) {
+    const res = o.chasm.damage(o.bridge, this.structureDamage(b.weapon));
+    this.fx.chips(hit.point, o.chip, 10);
+    this.audio.thunk();
+    if (res === 'held') this.fx.text(hit.point.clone().setY(1), 'IT HOLDS!', '#c0c8d4', 20);
+    if (res === 'broke') this.breakBridge(o);
+    return res === 'broke' ? 'drop' : 'stick';
+  }
+
+  breakBridge(o) {
+    const br = o.bridge;
+    for (const x of this.blades) {
+      if (x.stuckObstacle === o && x.state === 'stuck') { x.state = 'fall'; x.vel.set(0, 0, 0); }
+    }
+    const v = new THREE.Vector3();
+    for (const m of br.parts) {
+      m.visible = false;
+      m.getWorldPosition(v);
+      if (br.planks.includes(m) && Math.random() < 0.7) {
+        const g = prepGeometry(m.geometry.clone().rotateY(m.rotation.y)).translate(v.x, v.y, v.z);
+        const d = this.debris.spawn(g, [m.material, m.material], null, new THREE.Vector3((Math.random() - 0.5) * 2, 1 + Math.random() * 2, (Math.random() - 0.5) * 2), 5);
+        d.life = 2.5;
+      }
+    }
+    br.hit.removeFromParent();
+    const c = br.hit.getWorldPosition(v.clone());
+    this.fx.chips(c, o.chip, 50);
+    this.fx.text(c.clone().setY(1.4), 'BRIDGE DOWN!', '#ffd166', 30);
+    this.audio.smash();
+    this.world.addShake(1);
+    this.score += 100;
+    this.stats.broken++;
+    this.emit('hud');
   }
 
   /** Shove direction for a hit: mostly along the swipe, a little along the flight. */
@@ -320,7 +420,9 @@ export class Game {
     if (zone === 'shield' && enemy.shield) return this.onShield(b, enemy, point, mesh);
     const blocked = zone !== 'head' && enemy.shieldBlocks(point, b.vel);
     if (blocked) return this.onShield(b, enemy, blocked, enemy.shield.parts[0]);
-    const mult = zone === 'head' ? 2 : 1;
+    if (zone === 'armor') return this.onArmor(b, enemy, point);
+    if (zone === 'weak') { this.stats.weak++; this.fx.text(point.clone().setY(point.y + 1.5), 'WEAK SPOT!', '#ffb347', 28); }
+    const mult = zone === 'head' ? 2 : zone === 'weak' ? 3 : 1;
     const dmg = w.damage * mult;
     enemy.hp -= dmg;
     enemy.flash = 1;
@@ -356,7 +458,8 @@ export class Game {
           this.fx.text(above(1.1), isLeg ? 'LEG OFF!' : 'DISARMED!', '#9be7ff', 22);
         }
       }
-      enemy.stagger = zone === 'head' ? 0.55 : 0.3;
+      enemy.stagger = zone === 'head' || zone === 'weak' ? 0.55 : 0.3;
+      enemy.windup = 0; // a solid hit interrupts a throw
       enemy.knock(this.knockFrom(b, zone));
       this.fx.juice(point, juice, zone === 'head' ? 26 : 16, dir, 5);
       this.fx.slash(point, dir, b.cutNormal(), 1.2);
@@ -386,6 +489,7 @@ export class Game {
     const sh = enemy.shield;
     const dir = b.vel.clone().normalize();
     const above = (k) => point.clone().setY(point.y + k);
+    if (sh.kind === 'iron') return this.onIron(b, enemy, point);
     const crush = w.id === 'kunai' || w.heavy; // armor-piercing and heavy blades go straight through
     b.attachTo = mesh; b.attachDebris = false; b.stickAt = point.clone();
     sh.hp -= crush ? sh.hp : 1;
@@ -406,6 +510,137 @@ export class Game {
     this.fx.text(above(1.2), 'BLOCKED!', '#c0c8d4', 20);
     if (w.passes) return 'bounce';
     return sh.kind === 'steel' ? 'bounce' : 'stick';
+  }
+
+  /** Unbreakable armor: every blade glances off. Aim for the glowing weak spots or the limbs. */
+  onArmor(b, enemy, point) {
+    const dir = b.vel.clone().normalize();
+    enemy.flash = 0.25;
+    enemy.knock(this.knockFrom(b, 'body').multiplyScalar(0.5));
+    this.audio.clang();
+    this.fx.sparks(point, dir.clone().negate(), 16);
+    this.fx.text(point.clone().setY(point.y + 1.2), 'ARMORED!', '#c0c8d4', 20);
+    return 'bounce';
+  }
+
+  /** Iron shields never break; the only way past is over the top, around it, or cutting the arm. */
+  onIron(b, enemy, point) {
+    const dir = b.vel.clone().normalize();
+    enemy.flash = 0.2;
+    enemy.stagger = 0.15;
+    enemy.knock(this.knockFrom(b, 'body').multiplyScalar(0.8));
+    this.audio.clang();
+    this.fx.sparks(point, dir.clone().negate(), 20);
+    this.fx.text(point.clone().setY(point.y + 1.2), 'UNBREAKABLE!', '#b388ff', 20);
+    return 'bounce';
+  }
+
+  // ---------- monster attacks ----------
+  /** Throwers wind up and lob things at the dojo; summoners call minions. */
+  enemyActs(e, dt) {
+    const t = e.type, z = e.group.position.z;
+    const inRange = z > SPAWN_Z + 3 && z < DANGER_Z - 4;
+    if (t.throws && !e.falling) {
+      const arm = e.arms.find((a) => a.side === 1 && !a.holds);
+      if (e.throwArmed && e.windup <= 0) {
+        // released (unless a hit cancelled it: windup reset without the timer elapsing)
+        e.throwArmed = false;
+        if (arm && e.stagger <= 0) this.launchProjectile(e, arm, t.throws.what);
+      } else if (!e.throwArmed && arm && inRange) {
+        e.throwT -= dt;
+        if (e.throwT <= 0) {
+          e.throwT = t.throws.every * (0.8 + Math.random() * 0.4);
+          e.windup = 0.7;
+          e.throwArmed = true;
+        }
+      }
+    }
+    if (t.summons && inRange && !e.falling) {
+      e.summonT -= dt;
+      if (e.summonT <= 0) {
+        e.summonT = t.summons.every * (0.8 + Math.random() * 0.4);
+        const mine = this.enemies.filter((x) => x.alive && x.owner === e).length;
+        const n = Math.min(t.summons.count, t.summons.max - mine);
+        for (let i = 0; i < n; i++) this.summon(e, t.summons.type, i, n);
+      }
+    }
+  }
+
+  launchProjectile(e, arm, kind) {
+    const from = arm.pivot.getWorldPosition(new THREE.Vector3());
+    from.y += 0.5 * e.scale;
+    const to = new THREE.Vector3(PLAYER_POS.x + (Math.random() - 0.5) * 2, 1.2, DANGER_Z + 1.5);
+    const p = new Projectile(kind, from, to);
+    this.scene.add(p.mesh);
+    this.projectiles.push(p);
+    this.audio.throw(0.4);
+  }
+
+  summon(e, type, i, n) {
+    const ang = (i - (n - 1) / 2) * 1.1;
+    const x = THREE.MathUtils.clamp(e.group.position.x + Math.sin(ang) * 1.6, -7, 7);
+    const z = e.group.position.z - 0.6 - Math.cos(ang) * 0.6;
+    const m = new Enemy(type, x, z, {});
+    m.owner = e;
+    this.scene.add(m.group);
+    this.enemies.push(m);
+    this.fx.juice(new THREE.Vector3(x, 0.6, z), e.type.juice, 18, new THREE.Vector3(0, 1, 0), 4);
+    if (i === 0) this.fx.text(e.center.clone().setY(e.topY * e.scale + 0.8), 'MINIONS!', '#b6ff3a', 22);
+  }
+
+  /** Destroy a projectile in mid-air. */
+  popProjectile(p, by = 'blade') {
+    p.alive = false;
+    this.scene.remove(p.mesh);
+    this.fx.juice(p.pos, p.spec.color, 20, null, 5);
+    if (p.spec.glow) this.fx.sparks(p.pos, new THREE.Vector3(0, 1, 0), 10);
+    this.fx.text(p.pos.clone().setY(p.pos.y + 0.6), by === 'swipe' ? 'SLICED!' : 'DEFLECTED!', '#9be7ff', 20);
+    this.audio.slice();
+    this.score += p.spec.points;
+    this.stats.deflects++;
+    this.emit('hud');
+  }
+
+  /** A swipe that passes over a projectile on screen cuts it. */
+  swipeProjectiles(path) {
+    if (!path || path.length < 2 || !this.projectiles.length) return;
+    for (const p of this.projectiles) {
+      if (!p.alive) continue;
+      const sp = this.world.toScreen(p.pos);
+      const rad = 34 + p.r * 30;
+      for (let i = 1; i < path.length; i++) {
+        if (segDist(sp, path[i - 1], path[i]) < rad) { this.popProjectile(p, 'swipe'); break; }
+      }
+    }
+  }
+
+  updateProjectiles(dt) {
+    for (const p of this.projectiles) {
+      if (!p.alive) continue;
+      p.update(dt);
+      for (const b of this.blades) {
+        if (b.state !== 'fly') continue;
+        if (b.mesh.position.distanceTo(p.pos) < p.r + 0.45) { this.popProjectile(p); break; }
+      }
+      if (p.alive && p.landed) {
+        p.alive = false;
+        this.scene.remove(p.mesh);
+        this.fx.juice(p.pos, p.spec.color, 30, new THREE.Vector3(0, 1, 0), 5);
+        this.fx.screenText(this.world.width / 2, this.world.height * 0.45, p.kind === 'peel' ? 'SLIPPED ON A PEEL!' : p.kind === 'fireball' ? 'SCORCHED!' : 'SPLAT!', '#ff4d6d', 30);
+        this.audio.splat();
+        if (this.state === 'play') this.hurt(1);
+      }
+    }
+    this.projectiles = this.projectiles.filter((p) => p.alive);
+  }
+
+  hurt(shake = 1.2) {
+    if (!this.settings.invincible) this.hearts--;
+    this.world.addShake(shake);
+    this.audio.lose();
+    this.emit('hurt');
+    this.emit('hud');
+    if (this.hearts <= 0) this.finish(false, 'The produce overran your dojo!');
   }
 
   /** Knocked off a bridge: the monster falls into the chasm. */
@@ -530,16 +765,19 @@ export class Game {
       while (this.queue.length && this.queue[0].t <= this.levelTime) this.spawn(this.queue.shift());
     }
 
+    for (const o of this.obstacles) o.update(dt);
     for (const e of this.enemies) {
       if (!e.alive) continue;
       e.update(dt, this.obstacles, this.chasms);
       if (e.falling) { if (e.group.position.y < -surfaceDepth(this.theme) - 0.8) this.dropped(e); continue; }
+      if (this.state === 'play') this.enemyActs(e, dt);
       if (e.group.position.z > DANGER_Z && this.state === 'play') this.breach(e);
     }
     this.enemies = this.enemies.filter((e) => e.alive);
+    this.updateProjectiles(dt);
 
     const world = {
-      obstacleMeshes: this.obstacles.map((o) => o.mesh),
+      obstacleMeshes: this.structureMeshes(),
       enemyMeshes: (b) => {
         const out = [];
         for (const e of this.enemies) if (e.alive && !b.hits.has(e.id)) out.push(...e.meshes);
@@ -585,16 +823,11 @@ export class Game {
     // the monster reaches the dojo: lose a heart, it bursts
     const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(1, 0.3, 0).normalize(), e.center);
     this.kill(e, plane, new THREE.Vector3(0, 0, 1), e.center, null);
-    if (!this.settings.invincible) this.hearts--;
-    this.world.addShake(1.2);
-    this.audio.lose();
-    this.emit('hurt');
-    this.emit('hud');
-    if (this.hearts <= 0) this.finish(false, 'The produce overran your dojo!');
+    this.hurt();
   }
 
   checkEnd(dt) {
-    if (this.queue.length === 0 && this.enemies.length === 0) {
+    if (this.queue.length === 0 && this.enemies.length === 0 && this.projectiles.length === 0) {
       this.endTimer += dt;
       if (this.endTimer > 1.4) this.finish(true);
     }

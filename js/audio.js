@@ -84,6 +84,10 @@ export class Audio {
     this.tone(0.4, { wave: 'sine', f0: 2650, f1: 2500, vol: 0.08 });
     this.noise(0.05, { type: 'highpass', f0: 3000, vol: 0.3 });
   }
+  thunder() {
+    this.noise(2.2, { type: 'lowpass', f0: 380, f1: 60, vol: 0.7, attack: 0.02 });
+    this.noise(0.4, { type: 'lowpass', f0: 1500, f1: 300, vol: 0.4 });
+  }
   smash() { this.noise(0.3, { type: 'lowpass', f0: 2000, f1: 200, vol: 0.6 }); }
   combo(n) { this.tone(0.15, { wave: 'triangle', f0: 600 + n * 150, f1: 900 + n * 200, vol: 0.18 }); }
   click() { this.tone(0.05, { wave: 'triangle', f0: 900, vol: 0.12 }); }

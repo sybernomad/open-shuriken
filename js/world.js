@@ -1,5 +1,6 @@
 // 3D world: renderer, fixed elevated perspective camera, lights, arena.
 import * as THREE from 'three';
+import { makeWeather } from './weather.js';
 import { THEMES, buildProps, buildAmbient } from './themes.js';
 
 export const PLAYER_POS = new THREE.Vector3(0, 0, 5.5);
@@ -76,9 +77,20 @@ export class World {
     this.dangerLine = line;
   }
 
+  /** Start (or stop, with null) a weather effect; see weather.js. */
+  setWeather(kind, onThunder) {
+    if (this.weather?.kind === kind) return;
+    this.weather?.dispose();
+    this.weather = makeWeather(kind, this, onThunder);
+    if (this.weather) this.scene.add(this.weather.object);
+  }
+
   /** Re-skin the arena: sky, fog, floor, grid, lights, scenery and ambient particles. */
   applyTheme(t) {
     if (this.theme === t) return;
+    // weather remembers the old theme's sky; put it back before swapping themes
+    this.weather?.dispose();
+    this.weather = null;
     this.theme = t;
     const s = this.scene;
     s.background = new THREE.Color(t.bg);
@@ -225,6 +237,7 @@ export class World {
     this.camera.lookAt(this.camTarget);
     this.dangerLine.material.opacity = 0.55 + 0.3 * Math.sin(time * 5);
     this.ambient?.update(dt);
+    this.weather?.update(dt);
   }
 
   render() { this.renderer.render(this.scene, this.camera); }

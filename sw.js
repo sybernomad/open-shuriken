@@ -1,6 +1,6 @@
 // Service worker: precaches the whole game so it runs offline once installed.
 // Bump VERSION whenever you deploy changes so clients pick up the new files.
-const VERSION = 'v4';
+const VERSION = 'v5';
 const CACHE = `open-shuriken-${VERSION}`;
 
 const ASSETS = [
@@ -18,6 +18,8 @@ const ASSETS = [
   './js/themes.js',
   './js/chasms.js',
   './js/challenges.js',
+  './js/weather.js',
+  './js/projectiles.js',
   './js/slicer.js',
   './js/debris.js',
   './js/enemies.js',

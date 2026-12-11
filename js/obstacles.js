@@ -3,6 +3,8 @@
 //   steel : blades ricochet
 //   stone : blades clink off and drop
 // Every obstacle also knows how to push walking monsters around itself.
+// Obstacles take damage from blades and break apart: wood 4 hits, stone 8, steel 12
+// (heavy blades count triple). spec.unbreakable keeps one standing.
 import * as THREE from 'three';
 import { ARENA_HALF_W } from './world.js';
 
@@ -16,6 +18,8 @@ const MATS = {
 };
 
 const DEFAULT_KIND = { crate: 'wood', barrel: 'steel', wall: 'wood', pillar: 'stone' };
+export const OBSTACLE_HP = { wood: 4, stone: 8, steel: 12 };
+const CHIP_COLOR = { wood: '#a0703c', stone: '#8d8a94', steel: '#c0c8d4' };
 
 function jitterBox(w, h, d, amount) {
   const g = new THREE.BoxGeometry(w, h, d, 3, 2, 1);
@@ -95,8 +99,31 @@ export function makeObstacle(spec) {
     }
     return best;
   };
+  const hp = spec.unbreakable ? Infinity : spec.hp ?? OBSTACLE_HP[kind];
+  const baseColors = [main.color.clone(), trim.color.clone()];
   const ob = {
-    kind, shape, mesh, broken: false, height: h,
+    kind, shape, mesh, broken: false, height: h, hp, maxHp: hp, chip: CHIP_COLOR[kind], wobble: 0,
+    /** Bounds for breaking into chunks: half extents (or radius) and height. */
+    size: { hw: circle ? R : hw, hd: circle ? R : hd, h },
+
+    /** Take `n` damage. Returns true when it breaks. Damaged obstacles darken and shudder. */
+    damage(n) {
+      if (ob.broken || ob.hp === Infinity) { ob.wobble = 0.15; return false; }
+      ob.hp -= n;
+      ob.wobble = 0.35;
+      const k = Math.max(0, ob.hp / ob.maxHp);
+      main.color.copy(baseColors[0]).multiplyScalar(0.45 + 0.55 * k);
+      trim.color.copy(baseColors[1]).multiplyScalar(0.45 + 0.55 * k);
+      return ob.hp <= 0;
+    },
+
+    update(dt) {
+      if (ob.wobble <= 0) return;
+      ob.wobble = Math.max(0, ob.wobble - dt);
+      const a = ob.wobble * 0.12 * Math.sin(ob.wobble * 60);
+      mesh.rotation.set(a, rot, a * 0.6);
+    },
+
     /** Steering push for a monster at `pos` with radius `rad` heading `dir`. May nudge pos out. */
     steer(pos, rad, dir, memo, goal) {
       const cx = mesh.position.x, cz = mesh.position.z;

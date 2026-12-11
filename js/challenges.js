@@ -14,6 +14,9 @@ export const CH = {
   flawless: () => C('flawless', 0, "Don't lose a heart"),
   throws: (n) => C('throws', n, `Win with ${n} throws or fewer`),
   accuracy: (n) => C('accuracy', n, `Hit something with ${n}% of throws`),
+  broken: (n) => C('broken', n, `Smash ${n} obstacles or bridges`),
+  weak: (n) => C('weak', n, `Hit ${n} glowing weak spots`),
+  deflects: (n) => C('deflects', n, `Destroy ${n} thrown things in mid-air`),
   only: (id) => C('only', id, `Win using only the ${weaponById(id).name}`),
 };
 
@@ -25,6 +28,9 @@ export function challengeValue(c, g) {
     case 'drops': return s.drops;
     case 'limbs': return s.limbs;
     case 'shields': return s.shields;
+    case 'broken': return s.broken;
+    case 'weak': return s.weak;
+    case 'deflects': return s.deflects;
     case 'combo': return s.maxCombo;
     case 'throws': return g.thrown;
     case 'accuracy': return g.thrown ? Math.round((s.hitThrows.size / g.thrown) * 100) : 100;
@@ -42,7 +48,7 @@ export function challengeProgress(c, g) {
     case 'accuracy': return `Accuracy ${v}% / ${c.n}%`;
     case 'combo': return `Best throw ${v}/${c.n}${v >= c.n ? ' ✓' : ''}`;
     default: {
-      const label = { headshots: 'Headshots', drops: 'Knocked off', limbs: 'Limbs', shields: 'Shields' }[c.type];
+      const label = { headshots: 'Headshots', drops: 'Knocked off', limbs: 'Limbs', shields: 'Shields', broken: 'Smashed', weak: 'Weak spots', deflects: 'Swatted' }[c.type];
       return `${label} ${Math.min(v, c.n)}/${c.n}${v >= c.n ? ' ✓' : ''}`;
     }
   }

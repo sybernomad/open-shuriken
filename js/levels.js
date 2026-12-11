@@ -1,8 +1,11 @@
-// Level definitions: 5 themed worlds x 5 levels. Each world ends with a boss.
+// Level definitions: 9 themed worlds x 5 levels. Each world ends with a boss.
 // Monsters march from the gate toward the ninja; each one that crosses the
 // red line costs a heart.
 //
 // spawn:     { t: seconds, type, x: lane (-6..6), motion?, hp?, speed?, scale?, boss?, shield? }
+//            shield: 'wood' | 'steel' | 'iron' (iron never breaks)
+// weather:   optional 'rain' | 'storm' | 'blizzard' | 'sandstorm' | 'fog' | 'ashfall' (weather.js);
+//            defaults to the world's weather, null for clear skies.
 // obstacles: see obstacles.js — crate / barrel / wall / pillar in wood / steel / stone —
 //            plus chasms with bridges (chasms.js).
 // challenge: optional goal for the level's gem (challenges.js).
@@ -23,6 +26,7 @@ const chasm = (z, bridges, d = 3) => ({ shape: 'chasm', z, d, bridges: bridges.m
 
 export const WORLD_NAMES = [
   'Moonlit Dojo', 'Bamboo Grove', 'Sakura Sunset', 'Frozen Pantry', 'Hot Sauce Volcano', 'Wasabi Canyon', 'Night Market',
+  'Haunted Patch', 'Toxic Swamp',
 ];
 
 export const LEVELS = [
@@ -84,13 +88,13 @@ export const LEVELS = [
     ],
   },
   {
-    world: 1, name: 'Chili Chase', challenge: CH.flawless(),
+    world: 1, name: 'Chili Chase', weather: 'rain', challenge: CH.flawless(),
     hint: 'Chilifiends sprint. Zig-zag walls slow them down.',
     obstacles: [wall(-2.5, -8, 6, 'wood', { slide: -1 }), wall(2.5, -15, 6, 'wood', { slide: 1 })],
     spawns: [...stream(1, 1.8, 'chili', [-4, 4, 0, -2, 2], 9), ...stream(3, 2.4, 'mushroom', [0, -3, 3], 5)],
   },
   {
-    world: 1, name: 'BOSS: Broccolossus', challenge: CH.headshots(8),
+    world: 1, name: 'BOSS: Broccolossus', weather: 'storm', challenge: CH.headshots(8),
     hint: 'A walking forest. Chop its florets — they count as head shots.',
     obstacles: [wall(-5, -12, 4), wall(5, -12, 4), pillar(0, -6)],
     spawns: [
@@ -122,7 +126,7 @@ export const LEVELS = [
     ],
   },
   {
-    world: 2, name: 'Petal Storm', challenge: CH.limbs(6),
+    world: 2, name: 'Petal Storm', weather: 'fog', challenge: CH.limbs(6),
     hint: 'A maze of walls and a storm of snacks.',
     obstacles: [
       wall(-4.5, -7, 4, 'stone'), wall(4.5, -7, 4, 'stone'), wall(0, -12, 5),
@@ -164,7 +168,7 @@ export const LEVELS = [
     ],
   },
   {
-    world: 3, name: 'Frostbite', challenge: CH.combo(4),
+    world: 3, name: 'Frostbite', weather: 'blizzard', challenge: CH.combo(4),
     hint: 'New weapon: Oni Wheel — 3 damage, rolls through the horde, smashes wood.',
     obstacles: [barrel(-4, -7), barrel(4, -7), wall(0, -10, 4), wall(-5, -15, 3.5), wall(5, -15, 3.5)],
     spawns: [
@@ -183,7 +187,7 @@ export const LEVELS = [
     ],
   },
   {
-    world: 3, name: 'BOSS: Mega Mayo', challenge: CH.flawless(),
+    world: 3, name: 'BOSS: Mega Mayo', weather: 'blizzard', challenge: CH.flawless(),
     hint: 'A colossal jar of mayonnaise. Pop the lid!',
     obstacles: [wall(-4.5, -10, 4, 'stone'), wall(4.5, -10, 4, 'stone')],
     spawns: [
@@ -225,7 +229,7 @@ export const LEVELS = [
     ],
   },
   {
-    world: 4, name: 'Inferno', challenge: CH.combo(5),
+    world: 4, name: 'Inferno', weather: 'ashfall', challenge: CH.combo(5),
     hint: 'Everything the pantry has left. Survive!',
     obstacles: [crate(-5, -6), crate(5, -6), wall(0, -10, 4, 'steel'), pillar(-4, -15), pillar(4, -15)],
     spawns: [
@@ -235,7 +239,7 @@ export const LEVELS = [
     ],
   },
   {
-    world: 4, name: 'BOSS: Melonarch', challenge: CH.flawless(),
+    world: 4, name: 'BOSS: Melonarch', weather: 'ashfall', challenge: CH.flawless(),
     hint: 'The tyrant of the produce aisle and his royal court. Topple the crown!',
     obstacles: [wall(-5, -9, 4, 'stone'), wall(5, -9, 4, 'stone'), barrel(0, -6)],
     spawns: [
@@ -276,7 +280,7 @@ export const LEVELS = [
     ],
   },
   {
-    world: 5, name: 'Grape Avalanche', challenge: CH.combo(4),
+    world: 5, name: 'Grape Avalanche', weather: 'sandstorm', challenge: CH.combo(4),
     hint: 'A landslide of Grapelings! Three narrow bridges — line them up.',
     obstacles: [chasm(-11, [[-5, 1.9], [0, 1.9], [5, 1.9]])],
     spawns: [
@@ -285,7 +289,7 @@ export const LEVELS = [
     ],
   },
   {
-    world: 5, name: 'BOSS: Cabbage Khan', challenge: CH.headshots(6),
+    world: 5, name: 'BOSS: Cabbage Khan', weather: 'sandstorm', challenge: CH.headshots(6),
     hint: 'His steel shield turns blades. Crack it with the Kunai or Oni Wheel — or shove him into the canyon!',
     obstacles: [chasm(-12, [[0, 3.6], [-6, 2.2], [6, 2.2]])],
     spawns: [
@@ -315,7 +319,7 @@ export const LEVELS = [
     ],
   },
   {
-    world: 6, name: 'Canal Crossing', challenge: CH.drops(8),
+    world: 6, name: 'Canal Crossing', weather: 'rain', challenge: CH.drops(8),
     hint: 'Two canals, four bridges. Every shove counts!',
     obstacles: [chasm(-7.5, [[-5], [2]], 2.4), chasm(-15, [[-2], [5]], 2.4)],
     spawns: [
@@ -334,7 +338,7 @@ export const LEVELS = [
     ],
   },
   {
-    world: 6, name: 'FINAL BOSS: Durian Dread', challenge: CH.headshots(10),
+    world: 6, name: 'BOSS: Durian Dread', weather: 'storm', challenge: CH.headshots(10),
     hint: 'The King of Fruits, and he smells terrible. Only the spikes on his crown count as head shots!',
     obstacles: [chasm(-12, [[0, 3.8], [-6, 2.2], [6, 2.2]]), wall(-4.5, -7, 3, 'stone'), wall(4.5, -7, 3, 'stone')],
     spawns: [
@@ -342,6 +346,100 @@ export const LEVELS = [
       ...stream(2, 1.6, 'wasabi', [-6, 6], 6), ...stream(6, 2.5, 'potato', [-3, 3], 4),
       at(12, 'cabbage', -5, { hp: 12, scale: 1.5 }),
       ...stream(14, 0.5, 'grape', [-5, -2, 2, 5], 12), ...stream(18, 2, 'soy', [-6, 6], 4),
+    ],
+  },
+  // ───────────── World 8: Haunted Patch (thunderstorm) ─────────────
+  {
+    world: 7, name: 'Graveyard Shift', challenge: CH.deflects(4),
+    hint: 'Banana Bruisers throw peels at you! Swipe across a peel (or hit it) to slice it before it lands.',
+    obstacles: [crate(-4, -10), crate(4, -12)],
+    spawns: [
+      ...stream(0.5, 1.8, 'tomato', [-3, 3, 0], 5), ...stream(3, 4, 'banana_bruiser', [-2, 2], 4),
+      ...stream(8, 1.5, 'carrot', [-5, 5, -1, 1], 6),
+    ],
+  },
+  {
+    world: 7, name: 'Iron Wall', challenge: CH.limbs(5),
+    hint: 'Purple IRON shields never break. Lob a blade over the top, hit from the side, or cut off the shield arm!',
+    spawns: [
+      ...stream(0.5, 3, 'turnip', [-3, 3, 0], 3), ...stream(2, 1.4, 'banana', [-5, 5, -1, 1], 6),
+      ...stream(8, 3, 'potato', [-4, 4], 4, { shield: 'iron' }), ...stream(12, 2, 'mutomato', [0], 2),
+    ],
+  },
+  {
+    world: 7, name: 'Coconut Crypt', challenge: CH.weak(6),
+    hint: 'ARMORED monsters shrug off blades. Hit the glowing orange weak spot — or take off their limbs.',
+    obstacles: [pillar(-3, -9), pillar(3, -9), pillar(0, -15)],
+    spawns: [
+      ...stream(0.5, 3, 'coconut', [-2, 2, 0], 4), ...stream(4, 3.2, 'artichoke', [-4, 4], 4),
+      ...stream(6, 1, 'grape', [-5, 0, 5], 6),
+    ],
+  },
+  {
+    world: 7, name: 'Crumbling Crossing', challenge: CH.broken(4),
+    hint: 'Bridges and crates break! Smash a bridge while monsters are on it. The last bridge always holds.',
+    obstacles: [chasm(-11, [[-5], [0], [5]]), crate(-2.5, -6, 1.2), crate(2.5, -6, 1.2), wall(0, -17, 4)],
+    spawns: [
+      ...stream(0.5, 1.2, 'tomato', [-5, 0, 5], 9), ...stream(4, 2, 'potato', [-5, 5, 0], 6),
+      ...stream(9, 3.5, 'banana_bruiser', [-3, 3], 3), ...stream(12, 1.2, 'onion', [-4, 4, 0], 6),
+    ],
+  },
+  {
+    world: 7, name: 'BOSS: Banana Matriarch', challenge: CH.combo(4),
+    hint: 'She keeps calling her babies. Slice them in bunches — or end it at the source.',
+    obstacles: [wall(-4, -9, 3), wall(4, -9, 3)],
+    spawns: [
+      at(0.5, 'banana_mama', 0, { boss: true, hp: 20, scale: 1.9 }),
+      ...stream(3, 4, 'banana_bruiser', [-5, 5], 4), ...stream(6, 1.6, 'banana', [-3, 3], 6),
+    ],
+  },
+  // ───────────── World 9: Toxic Swamp (rain) ─────────────
+  {
+    world: 8, name: 'Sludge Sprouts', challenge: CH.deflects(6),
+    hint: 'Mutomatoes spit glowing seeds. Swat them out of the air!',
+    spawns: [
+      ...stream(0.5, 2.6, 'mutomato', [-3, 3, 0], 5), ...stream(3, 1.2, 'sprout', [-5, 5, -1, 1], 8),
+      ...stream(9, 2, 'chili', [-4, 4], 4),
+    ],
+  },
+  {
+    world: 8, name: 'Rotten Ramparts', challenge: CH.broken(5), weather: 'fog',
+    hint: 'A fort of rotten crates and walls. Smash your way through: wood breaks fastest, steel slowest.',
+    obstacles: [
+      wall(-4, -8, 3.5), wall(4, -8, 3.5, 'stone'), crate(0, -11), crate(-6, -13), crate(6, -13),
+      wall(0, -16, 5, 'steel'),
+    ],
+    spawns: [
+      ...stream(0.5, 2.5, 'artichoke', [-2, 2], 4), ...stream(2, 1.4, 'mutomato', [-5, 5, 0], 4),
+      ...stream(5, 2.4, 'coconut', [-4, 4, 0], 3), ...stream(8, 1, 'grape', [-3, 3, 0], 9),
+    ],
+  },
+  {
+    world: 8, name: 'Mutant Mire', challenge: CH.weak(8),
+    hint: 'Toxic Turnips raise sprouts behind their iron shields. Armor everywhere — find the weak spots!',
+    obstacles: [barrel(-4, -10), barrel(4, -10)],
+    spawns: [
+      ...stream(0.5, 4, 'turnip', [-3, 3], 3), ...stream(2, 2.4, 'coconut', [0, -5, 5], 4),
+      ...stream(6, 2.6, 'artichoke', [-2, 2], 4), ...stream(10, 3, 'mutomato', [-4, 4], 3),
+    ],
+  },
+  {
+    world: 8, name: 'Swamp Bridges', challenge: CH.drops(8), weather: 'storm',
+    hint: 'Rickety bridges over toxic goo. Knock them off — or knock the bridge out from under them.',
+    obstacles: [chasm(-7.5, [[-4], [4]], 2.4), chasm(-15, [[-5], [0], [5]], 2.4)],
+    spawns: [
+      ...stream(0.5, 1.3, 'banana', [-4, 4, 0], 8), ...stream(3, 3.5, 'banana_bruiser', [-4, 4], 4),
+      ...stream(7, 2.2, 'potato', [-5, 5], 4, { shield: 'iron' }), ...stream(10, 0.5, 'banana_baby', [-4, 0, 4], 12),
+    ],
+  },
+  {
+    world: 8, name: 'FINAL BOSS: Pumpking Lich', challenge: CH.weak(10), weather: 'storm',
+    hint: 'Armored, hurling fireballs and raising sprouts. Swat the fireballs and strike its three glowing weak spots!',
+    obstacles: [chasm(-13, [[-5, 2.6], [0, 3.4], [5, 2.6]]), crate(-4, -7), crate(4, -7)],
+    spawns: [
+      at(0.5, 'pumpking', 0),
+      ...stream(3, 3, 'mutomato', [-6, 6], 4), ...stream(8, 3, 'turnip', [-3, 3], 2),
+      ...stream(12, 3, 'coconut', [-5, 5], 4), ...stream(16, 4, 'banana_bruiser', [-2, 2], 4),
     ],
   },
 ];

@@ -59,6 +59,23 @@ export const THEMES = [
     ambient: { type: 'lanterns', color: '#ffb35c', size: 0.32, count: 45 },
     pit: { liquid: '#1f4f7a', glow: '#0c2a4a', wall: '#2c2840', rim: '#8a84a8', bridge: '#b5452a', beam: '#3a1a14' },
   },
+  {
+    // the scary one: a graveyard of mutant produce under a storm
+    id: 'haunted', name: 'Haunted Patch', accent: '#9dff6a', weather: 'storm',
+    bg: '#0b1310', fog: [22, 50], floor: '#2a2e26', grid: ['#3f4a36', '#323b2b'],
+    hemi: ['#9fc3aa', '#2a1f24', 1.8], sun: ['#c8dce8', 1.9], rim: ['#7dff6a', 1.1], glow: ['#7dff6a', 16],
+    sky: { color: '#d8f0c8', r: 5, pos: [-8, 15, -55] }, gate: '#2a2a24',
+    ambient: { type: 'fireflies', color: '#9dff6a', size: 0.16, count: 70 },
+    pit: { depth: 3.3, word: 'DEVOURED!', liquid: '#2a6a1a', glow: '#3aff2a', wall: '#2a2622', rim: '#5a5a50', bridge: '#4a3a2a', beam: '#1a1410' },
+  },
+  {
+    id: 'swamp', name: 'Toxic Swamp', accent: '#c6ff3a', weather: 'rain',
+    bg: '#18231b', fog: [22, 52], floor: '#2f3a28', grid: ['#4a5a36', '#3a4a2c'],
+    hemi: ['#c8e6b0', '#2a2418', 1.9], sun: ['#f0ffd8', 2.0], rim: ['#c6ff3a', 0.9], glow: ['#9dff3a', 18],
+    sky: { color: '#e8ffb0', r: 3.5, pos: [10, 16, -55] }, gate: '#3a3a20',
+    ambient: { type: 'embers', color: '#b6ff3a', size: 0.14, count: 110 },
+    pit: { liquid: '#5aff1a', glow: '#2a8a0a', wall: '#2a2a1a', rim: '#5a6040', bridge: '#6a5030', beam: '#2a2014' },
+  },
 ];
 
 export const themeFor = (worldIndex) => THEMES[worldIndex % THEMES.length];
@@ -85,6 +102,79 @@ function* sides(step = 5.5, zFrom = 2, zTo = -27, offset = 9.5) {
 const rnd = (a, b) => a + Math.random() * (b - a);
 
 const PROPS = {
+  swamp(g, t) {
+    { const gate = torii(t.gate, '#1a1a10', '#4a6a10'); gate.position.z = -25; g.add(gate); }
+    const reed = std('#5a6a2a'), cap = std('#9dff3a', { emissive: '#6aff1a', emissiveIntensity: 1.3 });
+    const stalk = std('#d8d0b0'), drum = std('#3a4a5a', { metalness: 0.5, roughness: 0.5 });
+    const goo = std('#9dff3a', { emissive: '#5aff1a', emissiveIntensity: 1.2 });
+    for (const [x, z] of sides(3.6, 3, -26, 9.5)) {
+      // clumps of reeds
+      for (let k = 0; k < 5; k++) {
+        const r = new THREE.Mesh(new THREE.ConeGeometry(0.06, rnd(1.4, 2.6), 3), reed);
+        r.position.set(x + rnd(-0.6, 0.6), 0.8, z + rnd(-0.6, 0.6)); r.rotation.set(rnd(-0.2, 0.2), 0, rnd(-0.3, 0.3)); g.add(r);
+      }
+    }
+    for (const [x, z] of sides(6.5, 0, -26, 11.2)) {
+      // giant glowing mushrooms
+      const h = rnd(1.8, 3.2);
+      const st = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, h, 7), stalk); st.position.set(x, h / 2, z); g.add(st);
+      const c = new THREE.Mesh(new THREE.SphereGeometry(rnd(0.8, 1.2), 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), cap); c.position.set(x, h, z); g.add(c);
+      // leaking toxic drums
+      const d = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 1.1, 10), drum);
+      d.position.set(x - Math.sign(x) * 1.6, 0.55, z + 2); d.rotation.z = rnd(-0.2, 0.2); d.castShadow = true; g.add(d);
+      const p = new THREE.Mesh(new THREE.CircleGeometry(0.8, 12), goo); p.rotation.x = -Math.PI / 2; p.position.set(d.position.x + 0.4, 0.03, d.position.z + 0.6); g.add(p);
+    }
+  },
+  haunted(g, t) {
+    // a crooked graveyard gate
+    { const gate = torii(t.gate, '#141410'); gate.position.z = -25; gate.rotation.z = 0.04; g.add(gate); }
+    const stone = std('#6b6e66'), moss = std('#3f5a2e'), bark = std('#1e1814');
+    const glow = std('#ff8a1f', { emissive: '#ff6a00', emissiveIntensity: 1.8 });
+    const pump = std('#d9661a');
+    for (const [x, z] of sides(3.2, 3, -26, 9.4)) {
+      // tilted gravestones
+      const h = rnd(0.9, 1.5);
+      const s = new THREE.Mesh(new THREE.BoxGeometry(0.8, h, 0.22), stone);
+      s.position.set(x + rnd(-0.5, 0.5), h / 2 - 0.1, z + rnd(-0.6, 0.6));
+      s.rotation.set(rnd(-0.15, 0.15), rnd(-0.4, 0.4), rnd(-0.2, 0.2));
+      s.castShadow = true; g.add(s);
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.22, 10, 1, false, 0, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI / 2), stone);
+      top.position.y = h / 2; s.add(top);
+      if (Math.random() < 0.5) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.12, 0.24), moss); m.position.y = -h / 2 + 0.15; s.add(m); }
+    }
+    for (const [x, z] of sides(7, 0, -26, 11.5)) {
+      // dead trees with twisted branches
+      const tree = new THREE.Group();
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.4, 5, 6), bark); trunk.position.y = 2.5; trunk.rotation.z = rnd(-0.1, 0.1); tree.add(trunk);
+      for (let k = 0; k < 5; k++) {
+        const len = rnd(1.2, 2.4);
+        const br = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.12, len, 5), bark);
+        const a = rnd(0, Math.PI * 2), y = rnd(2.6, 4.8);
+        br.position.set(Math.cos(a) * len * 0.4, y, Math.sin(a) * len * 0.4);
+        br.rotation.set(Math.sin(a) * 0.9, 0, -Math.cos(a) * 0.9);
+        tree.add(br);
+      }
+      tree.position.set(x, 0, z);
+      tree.traverse((o) => { o.castShadow = true; });
+      g.add(tree);
+      // glowing jack-o'-lanterns at the roots
+      const j = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 7), pump); j.scale.y = 0.8;
+      j.position.set(x - Math.sign(x) * 1.3, 0.34, z + 1.2); g.add(j);
+      for (const ex of [-0.14, 0.14]) {
+        const eye = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.14, 3), glow);
+        eye.position.set(ex, 0.08, 0.38); eye.rotation.x = Math.PI / 2; j.add(eye);
+      }
+      const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.07, 0.1), glow); mouth.position.set(0, -0.12, 0.37); j.add(mouth);
+    }
+    // a rusty iron fence far back
+    const iron = std('#2a2824', { metalness: 0.5, roughness: 0.6 });
+    for (let x = -14; x <= 14; x += 0.7) {
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.4, 4), iron);
+      bar.position.set(x, 1.2, -29); bar.rotation.z = rnd(-0.06, 0.06); g.add(bar);
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.3, 4), iron); tip.position.set(x, 2.5, -29); g.add(tip);
+    }
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(28.5, 0.1, 0.1), iron); rail.position.set(0, 2.0, -29); g.add(rail);
+  },
   dojo(g, t) {
     { const gate = torii(t.gate, '#2b2230'); gate.position.z = -25; g.add(gate); }
     const lan = std('#ffb35c', { emissive: '#ff8a1f', emissiveIntensity: 1.6 });
